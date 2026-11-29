@@ -146,6 +146,11 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 .empty-art i:nth-child(2){width:70%}
 .empty-art i.hl{width:55%;background:#141726}
 .empty strong{font-family:var(--display);font-size:1.1rem}
+.foot{text-align:center;padding-block:28px 0;font-size:.78rem;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.update{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top,0px));z-index:18;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 18px;border-radius:22px;max-width:calc(100% - 24px);box-shadow:var(--shadow-lg);background:var(--glass-strong)}
+.update-txt{display:flex;flex-direction:column;line-height:1.35;min-width:0}
+.update-txt strong{font-size:.9rem}
+.update .icon-btn{width:38px;height:38px;font-size:1.2rem}
 .copybox{width:100%;min-height:160px;font-size:.8rem}
 /* floating dock */
 .dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:15;display:flex;align-items:center;gap:6px;padding:7px;border-radius:999px;max-width:calc(100% - 24px);box-shadow:var(--shadow-lg);background:var(--glass-strong)}
@@ -238,6 +243,13 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
       <div id="docs"></div>
     </main>
   </div>
+  <footer class="foot"><span id="ver"></span></footer>
+</div>
+
+<div class="update glass" id="update" hidden role="status">
+  <span class="update-txt"><strong id="updTitle">新しいバージョンがあります</strong><span class="small" id="updNote"></span></span>
+  <button class="btn primary" id="updBtn">更新する</button>
+  <button class="icon-btn" id="updClose" aria-label="あとで">×</button>
 </div>
 
 <nav class="dock glass" aria-label="操作">
@@ -340,6 +352,9 @@ function buildRows(runs){
       prevX1 = Math.max(prevX1 ?? -Infinity, run.x1);
     }
     while (chars.length && (chars[chars.length-1].n === SEP || chars[chars.length-1].n === ' ')) chars.pop();
+    // OCR often reads the katakana long mark ー as 一 or －; fix it next to katakana so names like コーポ match
+    const kata = c => c && /[\u30A1-\u30FA]/.test(c.n);
+    chars.forEach((ch, i) => { if (/^[一－\-—―]$/.test(ch.n) && (kata(chars[i-1]) && (kata(chars[i+1]) || !chars[i+1] || chars[i+1].n === ' ' || chars[i+1].n === SEP))) ch.n = 'ー'; });
     return { chars, h, str: chars.map(c => c.n).join('') };
   }).filter(r => r.chars.length);
 }
@@ -351,6 +366,9 @@ const NM = `[${KANJI}${KATA}${HIRA}]`;
 const NM0 = `[${KANJI}${KATA}]`;
 const KIN = '長男|長女|次男|次女|三男|三女|夫|妻|息子|娘|嫁|婿|孫|義母|義父|義姉|義妹|兄|弟|姉|妹|甥|姪|キーパーソン';
 const SURNAMES = '佐藤|鈴木|高橋|田中|伊藤|渡辺|渡邊|山本|中村|小林|加藤|吉田|山田|佐々木|山口|松本|井上|木村|林|斎藤|斉藤|清水|山崎|森|池田|橋本|阿部|石川|山下|中島|石井|小川|前田|岡田|長谷川|藤田|後藤|近藤|村上|遠藤|青木|坂本|斉藤|福田|太田|西村|藤井|金子|岡本|藤原|中野|三浦|原田|中川|松田|竹内|小野|田村|中山|和田|石田|森田|上田|内田|柴田|酒井|宮崎|横山|高木|安藤|宮本|大野|小島|谷口|今井|工藤|高田|増田|丸山|杉山|村田|大塚|新井|小山|平野|藤本|河野|上野|野口|武田|松井|千葉|岩崎|菅原|木下|久保|佐野|野村|松尾|市川|菊地|菊池|杉本|古川|大西|島田|水野|桜井|高野|渡部|吉川|山内|西田|飯田|菅野|服部|小松|北村|安田|五十嵐|川口|平田|関|中田|久保田|岩田|辻|樋口|山中|本田|永井|川村|大久保|野崎|荒木|田口|黒田|高山|松岡|小池|堀|小西|浅野|北川|吉村';
+const BLDG = 'マンション|アパート|ハイツ|コーポ|荘|レジデンス|ハイム|メゾン|パレス|ヒルズ|団地|ビル|コート|シャトー|ガーデン|フラット|カーサ|ドミール|グラン|サンライズ';
+// what may follow a street number: building name and/or room number
+const BLDG_TAIL = new RegExp(`^[ \u0001]?(?:[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{0,20}(?:${BLDG})[${KANJI}${KATA}A-Za-z0-9・]{0,6})?(?: ?[A-Za-z0-9]{1,3}棟)?(?: ?[-ー−#]?[A-Za-z]?\\d{1,4}(?:号室|号|室)?)?`);
 const STOP_HONOR = /(利用者|家族|皆|各位|本人|お客|患者|主治医|先生|担当者|関係者|事業所|ケアマネ|ヘルパー|職員|御中|保護者|市長|区長|町長|村長|様方)$/;
 
 const LABELS = [
@@ -424,6 +442,8 @@ const PATTERNS = [
   {cat:'address', re:new RegExp(`〒? ?(?<!\\d)\\d{3}${H}\\d{4}(?!\\d)`, 'g')},
   {cat:'address', re:new RegExp(`(?:${PREF})[^${SEP}]{2,40}`, 'g'), ok:m => /[0-9一二三四五六七八九十]/.test(m[0]), cut:true},
   {cat:'address', re:new RegExp(`[${KANJI}]{1,5}[市区町村][${KANJI}${HIRA}${KATA}]{1,12}\\d+(?:丁目|番地?|号|${H})[0-9番地号の\\-ー−‐–—]*`, 'g')},
+  {cat:'address', re:new RegExp(`[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{0,16}(?:${BLDG})[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{0,10}(?: ?[A-Za-z0-9]{1,3}棟)?(?: ?[A-Za-z]?\\d{1,4}(?:号室|号|室)?)?`, 'g')},
+  {cat:'address', re:/(?<!\d)\d{1,4} ?号室/g},
   {cat:'birth', re:/(?:明治|大正|昭和|[MTS]\.?) ?(?:\d{1,2}|元) ?[年.\/-] ?\d{1,2} ?[月.\/-] ?\d{1,2} ?日?/g},
   {cat:'birth', re:/(?<!\d)19[0-5]\d ?[年.\/-] ?\d{1,2} ?[月.\/-] ?\d{1,2} ?日?/g},
   {cat:'name', re:new RegExp(`(${NM}{2,9}) ?(?:様|殿)`, 'dg'), grp:1,
@@ -460,6 +480,15 @@ function detectRow(row, enabled, dictRx){
     }
   }
   labelScan(row, (a, b, cat) => add(a, b, cat));
+  // extend addresses through the building name and room number that follow the street number
+  for (const o of out){
+    if (o.cat !== 'address') continue;
+    const m = BLDG_TAIL.exec(s.slice(o.b));
+    if (!m || !m[0].replace(/[ \u0001]/g, '').length) continue;
+    const hasBldg = new RegExp(BLDG).test(m[0]);
+    // across a column gap only a real building name counts; a bare number there is probably a phone or ID
+    if (hasBldg || (!m[0].startsWith('\u0001') && /\d/.test(m[0]))) o.b += m[0].length;
+  }
   if (dictRx){
     dictRx.lastIndex = 0; let m;
     while ((m = dictRx.exec(s))){ if (!m[0].length){ dictRx.lastIndex++; continue; } const custom = state.customSet.has(m[0].replace(/\s/g,'')); out.push({ a:m.index, b:m.index + m[0].length, cat: custom ? 'custom' : 'name' }); }
@@ -515,8 +544,21 @@ function detectAll(){
     const offKeys = new Set(page.boxes.filter(b => b.auto && !b.on).map(b => b.key));
     const keep = page.boxes.filter(b => !b.auto);
     const autos = [];
-    for (const row of page.rows){
-      for (const m of detectRow(row, enabled, dictRx)){
+    const rowMatches = page.rows.map(row => detectRow(row, enabled, dictRx));
+    // an address that wraps: the short line right under it ending in a room number is the building + room
+    if (enabled.has('address')) page.rows.forEach((row, i) => {
+      const next = page.rows[i + 1]; if (!next) return;
+      const addr = rowMatches[i].find(m => m.cat === 'address' && m.b >= row.str.replace(/[\s\u0001]+$/, '').length - 1);
+      if (!addr) return;
+      const seg0 = segmentsOf(next.str)[0]; const t = next.str.slice(seg0.a, seg0.b).trim();
+      const startA = row.chars[addr.a] && row.chars[addr.a].x0, startN = next.chars[seg0.a] && next.chars[seg0.a].x0;
+      const aligned = startA !== undefined && startN !== undefined && Math.abs(startA - startN) < row.h * 6;
+      const gap = next.chars[0].y0 - row.chars[addr.a].y1;
+      if (aligned && gap < row.h * 1.5 && t.length <= 25 && (new RegExp(BLDG).test(t) || /[A-Za-z]?\d{2,4}(号室|号|室)?$/.test(t)) && !rowMatches[i + 1].some(m => m.a <= seg0.a && m.b >= seg0.b))
+        rowMatches[i + 1].push({ a: seg0.a, b: seg0.b, cat:'address' });
+    });
+    for (const [ri, row] of page.rows.entries()){
+      for (const m of rowMatches[ri]){
         for (const bx of rangeToBoxes(row, m.a, m.b)){
           const key = m.cat + ':' + Math.round(bx.x0 / 8) + ':' + Math.round(bx.y0 / 8);
           autos.push({ id: state.seq++, ...bx, cat:m.cat, text:row.str.slice(m.a, m.b).replace(/\s+/g, ' '), auto:true, key, on: !offKeys.has(key) });
@@ -1040,6 +1082,35 @@ $('#copyText').addEventListener('click', async () => {
     box.value = text; box.focus(); box.select(); toast('コピーできなかったので、下の欄を選択してコピーしてください');
   }
 });
+
+/* ---------- version & auto-update ---------- */
+const APP_VERSION = '1.4.0';
+const APP_DATE = '2026年11月29日';
+$('#ver').textContent = `ケア書類スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
+function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+function goLatest(v){ location.replace(location.pathname + '?v=' + encodeURIComponent(v)); }
+let updDismissed = null;
+async function checkUpdate(){
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+  let info;
+  try { const r = await fetch('version.json?t=' + Date.now(), { cache:'no-store' }); if (!r.ok) return; info = await r.json(); } catch (e) { return; }
+  if (!info || !info.version || !newer(info.version, APP_VERSION)) return;
+  let tried = null; try { tried = sessionStorage.getItem('sumi-upd'); } catch (e) {}
+  const busy = state.docs.length > 0;
+  if (!busy && tried !== info.version){ // nothing open: switch right away
+    try { sessionStorage.setItem('sumi-upd', info.version); } catch (e) {}
+    goLatest(info.version); return;
+  }
+  if (updDismissed === info.version) return;
+  $('#updTitle').textContent = `新しいバージョン ${info.version} があります`;
+  $('#updNote').textContent = busy ? '開いている書類は閉じられます。保存してから更新してください。' : (info.note || '');
+  $('#updBtn').onclick = () => goLatest(info.version);
+  $('#updClose').onclick = () => { updDismissed = info.version; $('#update').hidden = true; };
+  $('#update').hidden = false;
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+setInterval(checkUpdate, 30 * 60 * 1000);
 
 /* ---------- start ---------- */
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
