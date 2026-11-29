@@ -374,7 +374,8 @@ const STOP_HONOR = /(利用者|家族|皆|各位|本人|お客|患者|主治医|
 const LABELS = [
   {cat:'name',    re:'利用者氏名|利用者名|被保険者氏名|本人氏名|患者氏名|患者名|氏名|お名前|名前|フリガナ|ふりがな', max:18, kind:'name'},
   {cat:'birth',   re:'生年月日', max:22, kind:'digits1'},
-  {cat:'address', re:'現住所|自宅住所|住所地|居住地|住所', max:50, kind:'text3'},
+  {cat:'address', re:'現住所|自宅住所|住所地|居住地|住所２|住所2|住所', max:50, kind:'text3'},
+  {cat:'address', re:'建物名・部屋番号|建物名|マンション名|アパート名|方書|番地以降|部屋番号', max:40, kind:'text2'},
   {cat:'phone',   re:'自宅電話|電話番号|携帯電話|携帯番号|携帯|電話|TEL|Tel|tel|FAX|Fax|連絡先', max:22, kind:'digits6'},
   {cat:'id',      re:'被保険者証番号|被保険者番号|保険者番号|保険証番号|介護保険番号|受給者証番号|受給者番号|手帳番号|マイナンバー|個人番号', max:22, kind:'digits4'},
   {cat:'family',  re:'緊急連絡先|キーパーソン|家族氏名|主介護者|介護者氏名|家族連絡先', max:30, kind:'text2'},
@@ -441,7 +442,8 @@ const PATTERNS = [
   {cat:'phone', re:/[\w.+-]+@[\w-]{2,}[\w.-]*/g},
   {cat:'address', re:new RegExp(`〒? ?(?<!\\d)\\d{3}${H}\\d{4}(?!\\d)`, 'g')},
   {cat:'address', re:new RegExp(`(?:${PREF})[^${SEP}]{2,40}`, 'g'), ok:m => /[0-9一二三四五六七八九十]/.test(m[0]), cut:true},
-  {cat:'address', re:new RegExp(`[${KANJI}]{1,5}[市区町村][${KANJI}${HIRA}${KATA}]{1,12}\\d+(?:丁目|番地?|号|${H})[0-9番地号の\\-ー−‐–—]*`, 'g')},
+  {cat:'address', re:new RegExp(`[${KANJI}${HIRA}${KATA}]{1,6}[市区町村郡][${KANJI}${HIRA}${KATA}]{1,12}\\d+(?:丁目|番地?|号|${H})[0-9番地号の\\-ー−‐–—]*`, 'g'), fix:(s, a, b) => { while (a < b && /[\u3041-\u3096]/.test(s[a]) && /[\u3041-\u3096]/.test(s[a+1] || '')) a++; return [a, b]; }},
+  {cat:'address', re:new RegExp(`[${KANJI}]{1,4}町[${KANJI}${HIRA}${KATA}]{0,6}\\d+${H}\\d+(?:${H}\\d+)?`, 'g')},
   {cat:'address', re:new RegExp(`[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{0,16}(?:${BLDG})[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{0,10}(?: ?[A-Za-z0-9]{1,3}棟)?(?: ?[A-Za-z]?\\d{1,4}(?:号室|号|室)?)?`, 'g')},
   {cat:'address', re:/(?<!\d)\d{1,4} ?号室/g},
   {cat:'birth', re:/(?:明治|大正|昭和|[MTS]\.?) ?(?:\d{1,2}|元) ?[年.\/-] ?\d{1,2} ?[月.\/-] ?\d{1,2} ?日?/g},
@@ -1084,7 +1086,7 @@ $('#copyText').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `ケア書類スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
