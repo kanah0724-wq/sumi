@@ -58,7 +58,22 @@ h1{font-family:var(--display);font-weight:800;font-size:clamp(1.45rem,1.1rem + 1
 .grid{display:grid;grid-template-columns:330px minmax(0,1fr);gap:22px;align-items:start}
 @media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
 .rail{display:flex;flex-direction:column;gap:14px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 16px)}
-@media (max-width:900px){.rail{position:static}}
+@media (max-width:900px){
+  .rail{display:contents}
+  .rail > .card{order:3}
+  .rail > .card.add{order:1}
+  .grid > main{order:2}
+  .grid{gap:14px}
+  /* once documents are in, the add area becomes a slim button so the photo is near the top */
+  body.has-docs .add h2{display:none}
+  body.has-docs .add{padding:10px}
+  body.has-docs .drop{flex-direction:row;justify-content:center;padding:10px 14px;gap:10px}
+  body.has-docs .drop .small{display:none}
+  body.has-docs .drop-icon{width:36px;height:36px;border-radius:11px}
+  body.has-docs .drop-icon svg{width:20px;height:20px}
+  body.has-docs .drop strong{font-size:.95rem}
+  body.has-docs .stage-head,body.has-docs .hint{margin-bottom:8px}
+}
 .card{border-radius:var(--r-lg);padding:18px}
 .card h2{display:flex;align-items:center;gap:8px;font-family:var(--display);font-size:1rem;font-weight:700;margin:0 0 12px;letter-spacing:.02em}
 .card h2 .step{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:.72rem;background:var(--ink);color:var(--bg);font-family:var(--font);font-weight:700}
@@ -179,7 +194,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 
   <div class="grid">
     <aside class="rail">
-      <section class="card glass">
+      <section class="card glass add">
         <h2><span class="step">1</span>書類を追加</h2>
         <label class="drop" id="drop" for="file">
           <span class="drop-icon"><svg class="i"><use href="#i-up"/></svg></span>
@@ -584,6 +599,8 @@ function ocrCanvas(src){
   for (; lo < 255; lo++){ acc += hist[lo]; if (acc > n * 0.01) break; }
   acc = 0; for (; hi > 0; hi--){ acc += hist[hi]; if (acc > n * 0.01) break; }
   const invert = sum / n < 110;
+  // mostly-white screenshots: both percentiles land on white, so keep a wide range instead of crushing everything to black
+  if (hi - lo < 120){ if (invert) hi = Math.min(255, lo + 200); else lo = Math.max(0, hi - 200); }
   const span = Math.max(1, hi - lo);
   for (let i = 0; i < d.length; i += 4){ let v = (d[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v; if (invert) v = 255 - v; d[i] = d[i+1] = d[i+2] = v; }
   ctx.putImageData(img, 0, 0);
@@ -743,6 +760,7 @@ function updateCounts(){
   $('#undo').disabled = !state.undo.length;
   const any = state.docs.some(d => d.done && !d.error);
   $('#empty').hidden = state.docs.length > 0;
+  document.body.classList.toggle('has-docs', state.docs.length > 0);
   $('#saveAll').disabled = !any; $('#copyText').disabled = !any; $('#saveDock').disabled = !any;
 }
 
