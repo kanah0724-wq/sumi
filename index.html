@@ -151,6 +151,17 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 .update-txt{display:flex;flex-direction:column;line-height:1.35;min-width:0}
 .update-txt strong{font-size:.9rem}
 .update .icon-btn{width:38px;height:38px;font-size:1.2rem}
+.sep{border:0;border-top:1px solid var(--hair);margin:4px 0;width:100%}
+.sheet-bg{position:fixed;inset:0;z-index:25;background:rgba(12,14,22,.38);display:flex;align-items:flex-end;justify-content:center;padding:12px max(12px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+@media (min-width:700px){.sheet-bg{align-items:center}}
+.sheet{width:100%;max-width:640px;max-height:calc(100% - 24px);border-radius:var(--r-lg);padding:16px 16px 18px;display:flex;flex-direction:column;gap:10px;background:var(--glass-strong)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sheet-head h2{font-family:var(--display);font-size:1.05rem;margin:0}
+.sheet-text{flex:1;min-height:180px;overflow:auto;border:1px solid var(--hair);border-radius:var(--r-sm);padding:12px;background:var(--bg);font-size:.88rem;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
+.sheet-text:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.sheet-text .tg{background:#141726;color:#fff;border-radius:4px;padding:1px 5px;font-size:.8em;white-space:nowrap}
+.sheet-text .sus{background:rgba(255,204,0,.35);border-bottom:2px dashed var(--mark);padding:0 1px}
+.note .lnk{border:0;background:transparent;color:inherit;text-decoration:underline;font-weight:700;padding:0 2px;cursor:pointer}
 .copybox{width:100%;min-height:160px;font-size:.8rem}
 /* floating dock */
 .dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:15;display:flex;align-items:center;gap:6px;padding:7px;border-radius:999px;max-width:calc(100% - 24px);box-shadow:var(--shadow-lg);background:var(--glass-strong)}
@@ -181,6 +192,9 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
   <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h7"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4"/><path d="M12 17h.01"/></symbol>
 </svg>
@@ -222,9 +236,11 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 
       <section class="card glass stack">
         <h2 style="margin:0"><span class="step">3</span>保存</h2>
-        <button class="btn primary block" id="saveAll"><svg class="i"><use href="#i-save"/></svg>黒塗りPDFを保存（全書類）</button>
-        <button class="btn block" id="copyText"><svg class="i"><use href="#i-copy"/></svg>AIに渡す用のテキストをコピー</button>
-        <span class="small">消した部分は［氏名］［住所］のような記号に置き換わります。</span>
+        <button class="btn primary block" id="saveImg" hidden><svg class="i"><use href="#i-photo"/></svg>画像を保存（写真アプリへ）</button>
+        <button class="btn primary block" id="saveAll"><svg class="i"><use href="#i-save"/></svg><span id="saveAllLbl">黒塗りPDFを保存（全書類）</span></button>
+        <hr class="sep">
+        <button class="btn block" id="copyText"><svg class="i"><use href="#i-text"/></svg>文字だけ確認してコピー</button>
+        <span class="small" id="copyHint">AIに貼り付ける用。名前や住所は［氏名］［住所］に置き換わります。</span>
         <div class="note"><svg class="i"><use href="#i-alert"/></svg><span>手書き・かすれ・縦書きは見落とすことがあります。保存の前に「仕上がり」で全ページを確認してください。</span></div>
       </section>
     </aside>
@@ -262,6 +278,18 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
   <span class="count-pill"><span class="count" id="total">0</span>か所</span>
   <button class="btn primary" id="saveDock" title="保存"><svg class="i"><use href="#i-save"/></svg><span class="lbl">保存</span></button>
 </nav>
+<div class="sheet-bg" id="sheetBg" hidden>
+  <section class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-head">
+      <h2 id="sheetTitle">コピーする文字を確認</h2>
+      <button class="icon-btn" id="sheetClose" aria-label="閉じる"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="note" id="susNote" hidden></div>
+    <div class="sheet-text" id="sheetText" contenteditable="true" spellcheck="false" aria-label="コピーする文字（直接書き直せます）"></div>
+    <span class="small">文字は直接書き直せます。読み間違いもここで直してください。</span>
+    <button class="btn primary block" id="sheetCopy"><svg class="i"><use href="#i-copy"/></svg>コピーする</button>
+  </section>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -442,14 +470,14 @@ const PATTERNS = [
   {cat:'phone', re:/[\w.+-]+@[\w-]{2,}[\w.-]*/g},
   {cat:'address', re:new RegExp(`〒? ?(?<!\\d)\\d{3}${H}\\d{4}(?!\\d)`, 'g')},
   {cat:'address', re:new RegExp(`(?:${PREF})[^${SEP}]{2,40}`, 'g'), ok:m => /[0-9一二三四五六七八九十]/.test(m[0]), cut:true},
-  {cat:'address', re:new RegExp(`[${KANJI}${HIRA}${KATA}]{1,6}[市区町村郡][${KANJI}${HIRA}${KATA}]{1,12}\\d+(?:丁目|番地?|号|${H})[0-9番地号の\\-ー−‐–—]*`, 'g'), fix:(s, a, b) => { while (a < b && /[\u3041-\u3096]/.test(s[a]) && /[\u3041-\u3096]/.test(s[a+1] || '')) a++; return [a, b]; }},
+  {cat:'address', re:new RegExp(`[${KANJI}${HIRA}${KATA}]{1,6}[市区町村郡][${KANJI}${HIRA}${KATA}]{1,12}\\d+(?:丁目|番地?|号|${H})[0-9番地号の\\-ー−‐–—]*`, 'g')},
   {cat:'address', re:new RegExp(`[${KANJI}]{1,4}町[${KANJI}${HIRA}${KATA}]{0,6}\\d+${H}\\d+(?:${H}\\d+)?`, 'g')},
   {cat:'address', re:new RegExp(`[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{0,16}(?:${BLDG})[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{0,10}(?: ?[A-Za-z0-9]{1,3}棟)?(?: ?[A-Za-z]?\\d{1,4}(?:号室|号|室)?)?`, 'g')},
   {cat:'address', re:/(?<!\d)\d{1,4} ?号室/g},
   {cat:'birth', re:/(?:明治|大正|昭和|[MTS]\.?) ?(?:\d{1,2}|元) ?[年.\/-] ?\d{1,2} ?[月.\/-] ?\d{1,2} ?日?/g},
   {cat:'birth', re:/(?<!\d)19[0-5]\d ?[年.\/-] ?\d{1,2} ?[月.\/-] ?\d{1,2} ?日?/g},
   {cat:'name', re:new RegExp(`(${NM}{2,9}) ?(?:様|殿)`, 'dg'), grp:1,
-    fix:(s, a, b) => { while (a < b && new RegExp(`[${HIRA}]`).test(s[a]) && b - a > 2) a++; const t = s.slice(a, b).replace(/\s/g,''); if (STOP_HONOR.test(t) || t.length < 2) return null; return [a, b]; }},
+    fix:(s, a, b) => { ANY_LABEL.lastIndex = 0; let lm, cut = a; const seg = s.slice(a, b); while ((lm = ANY_LABEL.exec(seg))) cut = a + lm.index + lm[0].length; a = cut; while (a < b && new RegExp(`[${HIRA}]`).test(s[a]) && b - a > 2) a++; const t = s.slice(a, b).replace(/\s/g,''); if (STOP_HONOR.test(t) || t.length < 2) return null; return [a, b]; }},
   {cat:'name', re:new RegExp(`(?<![${KANJI}])(?:${SURNAMES}) ?[${KANJI}${HIRA}${KATA}]{1,3}(?=$|[${SEP} 様さ殿(:、,])`, 'g'),
     fix:(s, a, b) => /(病院|医院|医師|先生|市|区|町|村|県|駅|店|課|科|部|室)$/.test(s.slice(a, b)) ? null : [a, b]},
   {cat:'medical', re:new RegExp(`[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{1,15}(?:病院|医院|クリニック|診療所)`, 'g')},
@@ -805,6 +833,12 @@ function updateCounts(){
   const any = state.docs.some(d => d.done && !d.error);
   $('#empty').hidden = state.docs.length > 0;
   document.body.classList.toggle('has-docs', state.docs.length > 0);
+  const ready = state.docs.filter(d => d.done && !d.error && d.pages.length);
+  const onlyImages = ready.length > 0 && ready.every(d => d.kind === 'image');
+  $('#saveImg').hidden = !onlyImages;
+  $('#saveAll').classList.toggle('primary', !onlyImages);
+  $('#saveAllLbl').textContent = onlyImages ? 'PDFにまとめて保存' : '黒塗りPDFを保存（全書類）';
+  $('#copyHint').textContent = onlyImages ? 'AIに貼り付ける用。名前や住所は［氏名］［住所］に置き換わります。スクショや写真は、黒塗りした画像をそのままAIに渡す方が正確です。' : 'AIに貼り付ける用。名前や住所は［氏名］［住所］に置き換わります。';
   $('#saveAll').disabled = !any; $('#copyText').disabled = !any; $('#saveDock').disabled = !any;
 }
 
@@ -1039,6 +1073,7 @@ async function imageItem(doc){
   return { filename: `${baseName(doc.name)}_黒塗り.${png ? 'png' : 'jpg'}`, blob };
 }
 // Dock save: only images → save them as images; otherwise one PDF.
+$('#saveImg').addEventListener('click', () => $('#saveDock').click());
 $('#saveDock').addEventListener('click', async e => {
   const docs = state.docs.filter(d => d.done && !d.error && d.pages.length); if (!docs.length) return;
   if (!docs.every(d => d.kind === 'image')) return $('#saveAll').click();
@@ -1075,18 +1110,71 @@ function redactedText(){
   }
   return out.join('\n');
 }
-$('#copyText').addEventListener('click', async () => {
+// ---- copy check sheet ----
+const TAG_RE = /［[^］]{1,6}］/g;
+function susWords(text){
+  const found = new Set();
+  const kata = /(?:^|[^ァ-ヺ])([ァ-ヺー]{2,6})[ 　]([ァ-ヺー]{2,6})(?![ァ-ヺ])/g; // フリガナ like ヤマベ ハナコ
+  let m; while ((m = kata.exec(text))) { found.add(m[1]); found.add(m[2]); kata.lastIndex = m.index + 1; }
+  const sur = new RegExp(`(?<![${KANJI}])(?:${SURNAMES})(?:[ 　]?[${KANJI}]{1,3})?(?=[ 　]?(?:様|さん|殿|氏|くん|ちゃん)|[ 　、。,]|$)`, 'gm');
+  while ((m = sur.exec(text))) found.add(m[0]);
+  const ignore = /^(サービス|ヘルパー|デイサービス|ショートステイ|ケアマネ|ケアマネジャー|プラン|モニタリング|アセスメント|リハビリ|ベッド|トイレ|シャワー|カンファレンス|ステーション|センター|クリニック|ホーム|メール|フリガナ)$/;
+  return [...found].filter(w => !ignore.test(w));
+}
+function sheetHTML(text, sus){
+  let h = esc(text).replace(TAG_RE, t => `<span class="tg" contenteditable="false">${t}</span>`);
+  for (const w of sus.sort((a, b) => b.length - a.length)){
+    h = h.replace(new RegExp(`(^|[^"\\w])(${reEsc(esc(w))})`, 'g'), (all, pre, word) => `${pre}<span class="sus">${word}</span>`);
+  }
+  return h;
+}
+function renderSusNote(){
+  const el = $('#susNote'); const spans = [...$('#sheetText').querySelectorAll('.sus')];
+  const words = [...new Set(spans.map(s => s.textContent))];
+  if (!words.length){ el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `<svg class="i"><use href="#i-alert"/></svg><span>名前かもしれない言葉が残っています。${words.map(w => `<button class="lnk" data-w="${esc(w)}">「${esc(w)}」を隠す</button>`).join('')}${words.length > 1 ? '<button class="lnk" data-all="1">全部隠す</button>' : ''}<button class="lnk" data-keep="1">このままでいい</button></span>`;
+}
+function hideWord(w){
+  $('#sheetText').querySelectorAll('.sus').forEach(sp => {
+    if (w && sp.textContent !== w) return;
+    const t = document.createElement('span'); t.className = 'tg'; t.contentEditable = 'false'; t.textContent = '［氏名］'; sp.replaceWith(t);
+  });
+  renderSusNote();
+}
+$('#susNote').addEventListener('click', e => {
+  const b = e.target.closest('button.lnk'); if (!b) return;
+  if (b.dataset.keep){ $('#sheetText').querySelectorAll('.sus').forEach(sp => sp.replaceWith(document.createTextNode(sp.textContent))); renderSusNote(); return; }
+  hideWord(b.dataset.all ? null : b.dataset.w);
+});
+let lastFocus = null;
+function openSheet(){
   const text = redactedText();
-  try { await navigator.clipboard.writeText(text); toast('黒塗り済みのテキストをコピーしました'); }
+  $('#sheetText').innerHTML = sheetHTML(text, susWords(text));
+  renderSusNote();
+  lastFocus = document.activeElement;
+  $('#sheetBg').hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('#sheetCopy').focus();
+}
+function closeSheet(){ $('#sheetBg').hidden = true; document.body.style.overflow = ''; if (lastFocus) lastFocus.focus(); }
+$('#copyText').addEventListener('click', openSheet);
+$('#sheetClose').addEventListener('click', closeSheet);
+$('#sheetBg').addEventListener('click', e => { if (e.target === e.currentTarget) closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheetBg').hidden) closeSheet(); });
+$('#sheetCopy').addEventListener('click', async () => {
+  const text = $('#sheetText').innerText.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  try { await navigator.clipboard.writeText(text); toast('コピーしました。AIの入力欄に貼り付けてください'); closeSheet(); }
   catch (e){
-    let box = $('#copyFallback');
-    if (!box){ box = document.createElement('textarea'); box.id = 'copyFallback'; box.className = 'copybox'; box.readOnly = true; $('#copyText').after(box); }
-    box.value = text; box.focus(); box.select(); toast('コピーできなかったので、下の欄を選択してコピーしてください');
+    const r = document.createRange(); r.selectNodeContents($('#sheetText')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    let ok = false; try { ok = document.execCommand('copy'); } catch (err) {}
+    toast(ok ? 'コピーしました。AIの入力欄に貼り付けてください' : '文字を選択しました。長押しして「コピー」を選んでください');
+    if (ok) closeSheet();
   }
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.4.3';
+const APP_VERSION = '1.5.0';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
