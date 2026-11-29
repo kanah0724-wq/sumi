@@ -142,6 +142,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 .wd{fill:transparent;stroke:var(--accent);stroke-opacity:.28;stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke;cursor:pointer}
 .wd:hover{fill:var(--accent-soft);stroke-opacity:.7}
 .final .wd,.draw .wd{display:none}
+.sel{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;pointer-events:none}
 .tmp{fill:var(--manual-fill);stroke:var(--manual);stroke-width:2;vector-effect:non-scaling-stroke}
 .busy{display:flex;align-items:center;gap:12px;padding:6px 18px 20px;font-size:.88rem;color:var(--ink-2)}
 .bar{flex:1;height:8px;border-radius:999px;background:var(--hair);overflow:hidden;max-width:300px}
@@ -1021,7 +1022,7 @@ function attachPageEvents(pe, doc, page){
       const r = (w.b - w.a) > 12 ? pickRun(page.rows[w.row], w.a, w.b, p.x) : groupRange(page, w);
       const text = addGroup(page, w.row, r[0], r[1]); if (!text) return;
       renderOverlay(pe, page); updateCounts();
-      toast(`「${text}」を黒塗りにしました（長押しで行の最後まで）`);
+      toast(`「${text}」を黒塗りにしました（${isTouch() ? '長押しで行の最後まで' : 'ドラッグでなぞるとまとめて'}）`);
       return;
     }
     const rect = e.target.closest('rect.bx'); if (!rect) return;
@@ -1035,6 +1036,7 @@ function attachPageEvents(pe, doc, page){
   const cancelLong = () => { clearTimeout(longTimer); longTimer = null; };
   svg.addEventListener('pointerdown', e => {
     if (state.mode !== 'review') return;
+    if (e.pointerType === 'mouse') return; // mouse users drag instead (below)
     const wr = e.target.closest('rect.wd'); if (!wr) return;
     lp0 = { x:e.clientX, y:e.clientY }; longFired = false; cancelLong();
     longTimer = setTimeout(() => {
@@ -1051,6 +1053,38 @@ function attachPageEvents(pe, doc, page){
   svg.addEventListener('pointermove', e => { if (longTimer && lp0 && Math.hypot(e.clientX - lp0.x, e.clientY - lp0.y) > 12) cancelLong(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => svg.addEventListener(t, cancelLong));
   svg.addEventListener('contextmenu', e => { if (state.mode === 'review') e.preventDefault(); });
+  // mouse: drag across words to black out everything the drag box touches (row by row)
+  let ds = null, selRect = null;
+  svg.addEventListener('pointerdown', e => {
+    if (state.mode !== 'review' || e.pointerType !== 'mouse' || e.button !== 0) return;
+    ds = { p: svgPoint(svg, e), x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!ds || e.pointerId !== ds.id) return;
+    if (!ds.moved && Math.hypot(e.clientX - ds.x, e.clientY - ds.y) < 8) return;
+    if (!ds.moved){ ds.moved = true; try { svg.setPointerCapture(e.pointerId); } catch (err) {} selRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); selRect.setAttribute('class', 'sel'); svg.appendChild(selRect); }
+    const p = svgPoint(svg, e);
+    selRect.setAttribute('x', Math.min(ds.p.x, p.x)); selRect.setAttribute('y', Math.min(ds.p.y, p.y));
+    selRect.setAttribute('width', Math.abs(p.x - ds.p.x)); selRect.setAttribute('height', Math.abs(p.y - ds.p.y));
+  });
+  const endDrag = e => {
+    if (!ds) return;
+    const d0 = ds; ds = null;
+    if (selRect){ selRect.remove(); selRect = null; }
+    if (!d0.moved) return;
+    longFired = true; // swallow the click that follows the drag
+    const p = svgPoint(svg, e);
+    const x0 = Math.min(d0.p.x, p.x), x1 = Math.max(d0.p.x, p.x), y0 = Math.min(d0.p.y, p.y), y1 = Math.max(d0.p.y, p.y);
+    const hit = (page.words || []).filter(w => w.x1 > x0 && w.x0 < x1 && w.y1 > y0 && w.y0 < y1);
+    const byRow = new Map(); for (const w of hit){ const r = byRow.get(w.row) || [Infinity, -Infinity]; byRow.set(w.row, [Math.min(r[0], w.a), Math.max(r[1], w.b)]); }
+    const texts = []; for (const [ri, [a, b]] of byRow){ const t = addGroup(page, ri, a, b); if (t) texts.push(t); }
+    if (!texts.length){ toast('文字の上をなぞってください'); return; }
+    if (texts.length > 1){ const last = state.undo.splice(-texts.length); state.undo.push({ type:'addMany', page, boxes: last.flatMap(u => u.boxes) }); } // one undo step
+    renderOverlay(pe, page); updateCounts();
+    toast(texts.length === 1 ? `「${texts[0]}」を黒塗りにしました` : `なぞった${texts.length}行を黒塗りにしました`);
+  };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', () => { ds = null; if (selRect){ selRect.remove(); selRect = null; } });
   const pointers = new Set();
   const cancelDraw = () => { start = null; if (tmp){ tmp.remove(); tmp = null; } };
   svg.addEventListener('pointerdown', e => {
@@ -1145,7 +1179,9 @@ function setMode(m){
   $('#mReview').setAttribute('aria-pressed', m === 'review'); $('#mDraw').setAttribute('aria-pressed', m === 'draw');
   $('#hint').textContent = m === 'draw'
     ? '消したいところを1本指・ペン・マウスでなぞって囲みます。2本指でつまむと拡大・縮小できます。スクロールは「確認」に戻してから。'
-    : '黄色い枠が黒塗りされる場所です。枠をタップすると外せます。点線の枠（読み取った文字）をタップすると黒塗りに追加、長押しするとその行の最後までまとめて黒塗りにできます。';
+    : (isTouch()
+      ? '黄色い枠が黒塗りされる場所です。枠をタップすると外せます。点線の枠（読み取った文字）をタップすると黒塗りに追加、長押しするとその行の最後までまとめて黒塗りにできます。'
+      : '黄色い枠が黒塗りされる場所です。枠をクリックすると外せます。点線の枠（読み取った文字）をクリックすると黒塗りに追加、文字の上をドラッグでなぞると、なぞった範囲をまとめて黒塗りにできます。');
   applyModeClasses();
 }
 $('#mReview').addEventListener('click', () => setMode('review'));
@@ -1253,6 +1289,7 @@ async function shareFiles(items){
   if (downloads || !isTouch() || !navigator.canShare) return false;
   const files = items.map(it => new File([it.blob], it.filename, { type: it.blob.type }));
   if (!navigator.canShare({ files })) return false;
+  toast(/\.pdf$/i.test(items[0].filename) ? '「ファイルに保存」を選ぶと、保存先のフォルダを選べます' : '「画像を保存」で写真アプリ、「ファイルに保存」でフォルダを選べます');
   try { await navigator.share({ files }); state.pending = null; }
   catch (e) {
     if (e && e.name === 'AbortError') { toast('保存をキャンセルしました'); return true; }
@@ -1264,13 +1301,13 @@ async function shareFiles(items){
   return true;
 }
 async function offer(filename, blob){
-  if (/\.(jpe?g|png)$/i.test(filename) && await shareFiles([{ filename, blob }])) return;
+  if (await shareFiles([{ filename, blob }])) return;
   if (!downloads){
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = filename; a.rel = 'noopener';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    toast('保存しました（ダウンロードフォルダ／iPadは「ファイル」アプリ）');
+    toast('保存しました（「ダウンロード」フォルダに入っています）');
     return;
   }
   try { await downloads.save({ filename, data:blob }); toast('保存しました'); }
@@ -1282,25 +1319,43 @@ async function offer(filename, blob){
     else toast('保存できませんでした');
   }
 }
+const FILE_TYPES = { pdf: { description:'PDF', accept:{ 'application/pdf':['.pdf'] } }, png: { description:'PNG画像', accept:{ 'image/png':['.png'] } }, jpg: { description:'JPEG画像', accept:{ 'image/jpeg':['.jpg', '.jpeg'] } } };
+// Saves one file: phones/tablets use the share sheet (choose a folder via ファイルに保存),
+// desktop Chrome/Edge open a Save As dialog first (it needs the fresh click), others fall back to a download.
+async function saveFlow(filename, build){
+  if (state.pending && state.pending.ver === state.ver && state.pending.items.length === 1 && state.pending.items[0].filename === filename){
+    const items = state.pending.items; state.pending = null; if (await shareFiles(items)) return;
+  }
+  let handle = null;
+  if (!downloads && !isTouch() && window.showSaveFilePicker){
+    const ext = (filename.match(/\.(\w+)$/) || [])[1] || 'pdf';
+    try { handle = await window.showSaveFilePicker({ suggestedName: filename, types: [FILE_TYPES[ext === 'jpeg' ? 'jpg' : ext] || FILE_TYPES.pdf] }); }
+    catch (e){ if (e && e.name === 'AbortError'){ toast('保存をキャンセルしました'); return; } handle = null; }
+  }
+  const blob = await build();
+  if (handle){
+    try { const w = await handle.createWritable(); await w.write(blob); await w.close(); toast(`「${handle.name}」を保存しました`); return; }
+    catch (e){ console.error(e); }
+  }
+  await offer(filename, blob);
+}
 async function saveDoc(doc, btn){
   btn.disabled = true; const label = btn.innerHTML; btn.textContent = "作成中…";
   try {
-    if (doc.kind === 'image'){
-      if (state.pending && state.pending.ver === state.ver && state.pending.items.length === 1 && state.pending.items[0].filename.startsWith(baseName(doc.name) + '_')){ const items = state.pending.items; state.pending = null; if (await shareFiles(items)) { btn.disabled = false; btn.innerHTML = label; return; } }
-      const it = await imageItem(doc); await offer(it.filename, it.blob);
-    }
-    else { const blob = await buildPdf([doc]); await offer(`${baseName(doc.name)}_黒塗り.pdf`, blob); }
+    if (doc.kind === 'image') await saveFlow(imageName(doc), async () => (await imageItem(doc)).blob);
+    else await saveFlow(`${baseName(doc.name)}_黒塗り.pdf`, () => buildPdf([doc]));
   } catch (e){ console.error(e); toast('保存用ファイルを作れませんでした'); }
   btn.disabled = false; btn.innerHTML = label;
 }
 $('#saveAll').addEventListener('click', async e => {
   const docs = state.docs.filter(d => d.done && !d.error && d.pages.length); if (!docs.length) return;
   const btn = e.currentTarget; btn.disabled = true; const label = btn.innerHTML; btn.textContent = "作成中…";
-  try { const blob = await buildPdf(docs); await offer(docs.length === 1 ? `${baseName(docs[0].name)}_黒塗り.pdf` : `黒塗り書類_${docs.length}件.pdf`, blob); }
+  try { await saveFlow(docs.length === 1 ? `${baseName(docs[0].name)}_黒塗り.pdf` : `黒塗り書類_${docs.length}件.pdf`, () => buildPdf(docs)); }
   catch (err){ console.error(err); toast('保存用ファイルを作れませんでした'); }
   btn.disabled = false; btn.innerHTML = label;
 });
 
+function imageName(doc){ return `${baseName(doc.name)}_黒塗り.${doc.png ? 'png' : 'jpg'}`; }
 // Screenshots/photos keep their format (PNG stays PNG so text stays sharp).
 async function imageItem(doc){
   const c = await flatten(doc.pages[0]);
@@ -1316,6 +1371,7 @@ $('#saveDock').addEventListener('click', async e => {
   if (!docs.every(d => d.kind === 'image')) return $('#saveAll').click();
   if (state.pending && state.pending.ver === state.ver){ const items = state.pending.items; state.pending = null; if (await shareFiles(items)) return; }
   const btn = e.currentTarget; btn.disabled = true;
+  if (docs.length === 1 && !isTouch()){ try { await saveFlow(imageName(docs[0]), async () => (await imageItem(docs[0])).blob); } catch (err){ console.error(err); toast('保存用の画像を作れませんでした'); } btn.disabled = false; return; }
   try {
     const items = []; for (const d of docs) items.push(await imageItem(d));
     if (!(await shareFiles(items))) for (const it of items) await offer(it.filename, it.blob);
@@ -1411,7 +1467,7 @@ $('#sheetCopy').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.5.6';
+const APP_VERSION = '1.5.7';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
