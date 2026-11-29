@@ -114,7 +114,13 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 .stage-head h2{font-family:var(--display);font-size:1.15rem;margin:0}
 .hint{font-size:.86rem;color:var(--ink-2);margin:0 4px 16px;max-width:60em}
 .doc{border-radius:var(--r-lg);margin-bottom:22px;overflow:hidden}
-.doc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 14px 12px 18px}
+.doc-head{display:flex;flex-direction:column;gap:8px;padding:12px 14px 12px 18px}
+.doc-top{display:flex;align-items:center;gap:10px}
+.doc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.doc-meta .btn{margin-left:auto}
+.btn.remove{flex:none;color:#e11d48;border-color:color-mix(in srgb,#e11d48 30%,transparent);background:transparent;min-height:38px;padding:6px 12px}
+.btn.remove:hover{background:color-mix(in srgb,#e11d48 8%,transparent)}
+#clearAll{color:#e11d48}
 .doc-name{font-weight:700;min-width:0;overflow-wrap:anywhere;flex:1 1 220px}
 .tag{font-size:.72rem;border-radius:999px;padding:3px 10px;background:var(--accent-soft);color:var(--accent);font-weight:700;white-space:nowrap}
 .status{font-size:.8rem;color:var(--ink-3)}
@@ -249,6 +255,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
       <div class="stage-head">
         <h2>書類</h2>
         <span class="small">黄色＝自動で検出　ピンク＝手で追加</span>
+        <button class="btn ghost" id="clearAll" hidden><svg class="i"><use href="#i-x"/></svg>すべて取り消す</button>
       </div>
       <p class="hint" id="hint">黄色い枠が黒塗りされる場所です。枠をタップすると対象から外せます。</p>
       <label class="empty glass" id="empty" for="file">
@@ -312,12 +319,13 @@ const CATS = [
   {k:'phone',   label:'電話・メール',   tag:'連絡先',   on:true},
   {k:'id',      label:'保険者番号など', tag:'番号',     on:true},
   {k:'family',  label:'家族・緊急連絡先', tag:'家族',   on:true},
-  {k:'medical', label:'病院・主治医',   tag:'医療機関', on:true},
+  {k:'facility', label:'施設・事業所', tag:'施設',     on:true},
+  {k:'medical', label:'病院・主治医',   tag:'医療機関', on:false},
   {k:'staff',   label:'担当者・作成者', tag:'担当者',   on:false},
 ];
 const TAGS = Object.fromEntries(CATS.map(c => [c.k, c.tag]));
 TAGS.custom = '指定語'; TAGS.manual = '黒塗り';
-try { const saved = JSON.parse(localStorage.getItem('sumi-cats') || 'null'); if (saved) CATS.forEach(c => { if (c.k in saved) c.on = !!saved[c.k]; }); } catch (e) {}
+try { const saved = JSON.parse(localStorage.getItem('sumi-cats2') || 'null'); if (saved) CATS.forEach(c => { if (c.k in saved) c.on = !!saved[c.k]; }); } catch (e) {}
 
 const state = { docs: [], mode: 'review', final: false, undo: [], seq: 1 };
 let downloads = null;
@@ -408,10 +416,59 @@ const LABELS = [
   {cat:'id',      re:'被保険者証番号|被保険者番号|保険者番号|保険証番号|介護保険番号|受給者証番号|受給者番号|手帳番号|マイナンバー|個人番号', max:22, kind:'digits4'},
   {cat:'family',  re:'緊急連絡先|キーパーソン|家族氏名|主介護者|介護者氏名|家族連絡先', max:30, kind:'text2'},
   {cat:'medical', re:'主治医意見書作成医|主治医|かかりつけ医|医療機関名|医療機関|病院名|医師名', max:30, kind:'text2'},
+  {cat:'facility', re:'居宅介護支援事業所名|事業所名|事業者名|施設名|利用施設|入所施設|入所先|通所先|利用先|サービス事業者', max:30, kind:'text2'},
   {cat:'staff',   re:'居宅サービス計画作成者氏名|計画作成者氏名|計画作成者|介護支援専門員|担当ケアマネジャー|担当ケアマネ|ケアマネジャー|作成者|担当者氏名', max:16, kind:'name'},
 ];
 LABELS.forEach(l => { l.rx = new RegExp(`(?:^|(?<=[ (\\[【「]))(?:${l.re})`, 'g'); });
-const ANY_LABEL = new RegExp(LABELS.map(l => l.re).join('|') + '|生年月日|性別|年齢|要介護|認定|作成日|作成年月日|事業所|電話|住所', 'g');
+// words that appear as column headers on care forms; never a person's name or a value
+const HEADER_WORDS = '続柄|同別居|同居|別居|家族構成図|家族構成|受診頻度|頻度|診療科|病名|疾患名|疾患|既往歴|職業|備考|関係|有無|区分|状況|内容|年齢|性別|要介護度|介護度|主訴|服薬|通院|健康状態|特記事項|就労|居住|介護力|支援者|連絡方法|曜日|時間|回数';
+const ANY_LABEL = new RegExp(LABELS.map(l => l.re).join('|') + '|生年月日|性別|年齢|要介護|認定|作成日|作成年月日|事業所|電話|住所|' + HEADER_WORDS, 'g');
+const LEAD_LABEL = new RegExp(`^(?:${ANY_LABEL.source})+[ :：]*`);
+const HEADER_ONLY = new RegExp(`^(?:${HEADER_WORDS}|${LABELS.map(l => l.re).join('|')}|生年月日|氏名|住所|電話)$`);
+// a whole table cell that looks like a person's name
+function nameCell(t){
+  const c = t.replace(/[\s\u3000]/g, '').replace(/[様殿]$/, '');
+  if (c.length < 2 || c.length > 12) return false;
+  if (!new RegExp(`^[${KANJI}${KATA}${HIRA}・]+$`).test(c)) return false;
+  if (HEADER_ONLY.test(c)) return false;
+  ANY_LABEL.lastIndex = 0; if (ANY_LABEL.test(c)) return false;
+  if (new RegExp(`^(?:${KIN}|本人|父|母|祖父|祖母|なし|無|有|あり|同居|別居)$`).test(c)) return false;
+  return true;
+}
+// names found through table structure: the column under a 氏名 header, and the cell beside a 続柄 word
+function tableNames(page){
+  const out = [];
+  const rows = page.rows;
+  rows.forEach((row, i) => {
+    const segs = segmentsOf(row.str);
+    const texts = segs.map(g => row.str.slice(g.a, g.b).trim());
+    // cell beside a kinship word (家族構成表: 山田太郎 | 長男 | 同居)
+    texts.forEach((t, k) => {
+      if (!new RegExp(`^(?:${KIN}|父|母|祖父|祖母)$`).test(t.replace(/\s/g, ''))) return;
+      for (const kk of [k - 1, k + 1]) if (texts[kk] && nameCell(texts[kk])) out.push({ row:i, a:segs[kk].a, b:segs[kk].b, cat:'family' });
+    });
+    // column under a name header
+    texts.forEach((t, k) => {
+      const head = t.replace(/\s/g, '');
+      if (!/^(?:氏名|利用者氏名|利用者名|お名前|名前|家族氏名|被保険者氏名|フリガナ|ふりがな)$/.test(head)) return;
+      const ch = row.chars[segs[k].a]; if (!ch || ch.x0 === undefined) return;
+      const hx0 = ch.x0, hx1 = row.chars[segs[k].b - 1].x1;
+      const cat = texts.some(x => /続柄|家族/.test(x)) || head === '家族氏名' ? 'family' : 'name';
+      let misses = 0;
+      for (let j = i + 1; j < rows.length && j <= i + 15 && misses < 2; j++){
+        const r = rows[j]; const sg = segmentsOf(r.str);
+        const hit = sg.find(g => { const c0 = r.chars[g.a]; if (!c0 || c0.x0 === undefined) return false; const cx0 = c0.x0, cx1 = r.chars[g.b - 1].x1; return cx0 < hx1 + row.h * 3 && cx1 > hx0 - row.h * 0.5; });
+        if (!hit){ misses++; continue; }
+        const txt = r.str.slice(hit.a, hit.b).trim();
+        ANY_LABEL.lastIndex = 0;
+        if (HEADER_ONLY.test(txt.replace(/\s/g, ''))) break;
+        if (nameCell(txt)) { out.push({ row:j, a:hit.a, b:hit.b, cat }); misses = 0; } else misses++;
+      }
+    });
+  });
+  return out;
+}
+
 
 function cutValue(kind, s){
   // returns length of usable prefix of s for this kind (0 = invalid)
@@ -423,6 +480,7 @@ function cutValue(kind, s){
     const core = t.replace(/\s/g, '');
     if (core.length < 2 || core.length > 20) return 0;
     if (!new RegExp(`^[${KANJI}${KATA}${HIRA}A-Za-z・\\s]+$`).test(t)) return 0;
+    if (HEADER_ONLY.test(core)) return 0;
     return t.length;
   }
   t = t.replace(/[\s:：、,]+$/, '');
@@ -481,8 +539,24 @@ const PATTERNS = [
   {cat:'name', re:new RegExp(`(?<![${KANJI}])(?:${SURNAMES}) ?[${KANJI}${HIRA}${KATA}]{1,3}(?=$|[${SEP} 様さ殿(:、,])`, 'g'),
     fix:(s, a, b) => /(病院|医院|医師|先生|市|区|町|村|県|駅|店|課|科|部|室)$/.test(s.slice(a, b)) ? null : [a, b]},
   {cat:'medical', re:new RegExp(`[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{1,15}(?:病院|医院|クリニック|診療所)`, 'g')},
+  {cat:'facility', re:new RegExp(`[${KANJI}${KATA}${HIRA}A-Za-z0-9・ー]{1,14}(?:デイサービスセンター|デイサービス|デイケア|ショートステイ|特別養護老人ホーム|特養|介護老人保健施設|老人保健施設|老健|グループホーム|有料老人ホーム|老人ホーム|サービス付き高齢者向け住宅|サ高住|ケアハウス|小規模多機能型居宅介護|小規模多機能|看護小規模多機能|訪問介護事業所|訪問介護|訪問看護ステーション|訪問看護|訪問入浴|ヘルパーステーション|居宅介護支援事業所|地域包括支援センター|包括支援センター|介護センター|福祉センター|ケアセンター|ケアプランセンター|事業所|苑|の里|の郷|の家|荘)`, 'g'),
+    fix:(s, a, b) => {
+      const m = s.slice(a, b).match(new RegExp(`^(.*?)(?:デイサービスセンター|デイサービス|デイケア|ショートステイ|特別養護老人ホーム|特養|介護老人保健施設|老人保健施設|老健|グループホーム|有料老人ホーム|老人ホーム|サービス付き高齢者向け住宅|サ高住|ケアハウス|小規模多機能型居宅介護|小規模多機能|看護小規模多機能|訪問介護事業所|訪問介護|訪問看護ステーション|訪問看護|訪問入浴|ヘルパーステーション|居宅介護支援事業所|地域包括支援センター|包括支援センター|介護センター|福祉センター|ケアセンター|ケアプランセンター|事業所|苑|の里|の郷|の家|荘)$`)); if (!m) return null;
+      let pre = m[1];
+      // drop words before the last particle (週2回のデイサービス → nothing left); a particle follows a non-hiragana char, so かえで keeps its で
+      const pm = [...pre.matchAll(/(?<=[^\u3041-\u3096])[をがはにでとへも]|[、。・]/g)].pop();
+      if (pm){ const tail = pre.slice(pm.index + pm[0].length); a += pre.length - tail.length; pre = tail; }
+      // a generic office label glued in front (居宅介護支援事業所みどり居宅介護支援事業所): skip it
+      const GEN = `(?:通所介護|通所リハビリ|訪問|短期入所|生活介護|認知症対応型|地域密着型|指定|居宅|介護|福祉|在宅|老人|高齢者|有料|住宅型|介護付き?|小規模|看護|総合|地域|利用|当|他|各|近く|近所|新しい|別の|同じ|その|この|当該|担当|併設|系列|法人|市内|区内|町内|支援|事業)*(?:デイサービスセンター|デイサービス|デイケア|ショートステイ|特別養護老人ホーム|特養|介護老人保健施設|老人保健施設|老健|グループホーム|有料老人ホーム|老人ホーム|サービス付き高齢者向け住宅|サ高住|ケアハウス|小規模多機能型居宅介護|小規模多機能|看護小規模多機能|訪問介護事業所|訪問介護|訪問看護ステーション|訪問看護|訪問入浴|ヘルパーステーション|居宅介護支援事業所|地域包括支援センター|包括支援センター|介護センター|福祉センター|ケアセンター|ケアプランセンター|事業所|苑|の里|の郷|の家|荘)`;
+      let lm; while ((lm = new RegExp(`^${GEN}`).exec(pre)) && lm[0].length < pre.length){ a += lm[0].length; pre = pre.slice(lm[0].length); }
+      if (/^の/.test(pre)) { a += 1; pre = pre.slice(1); }
+      if (pre.replace(/[ー・]/g, '').length < 2) return null;
+      if (new RegExp(`^(?:通所介護|通所リハビリ|訪問|短期入所|生活介護|認知症対応型|地域密着型|指定|居宅|介護|福祉|在宅|老人|高齢者|有料|住宅型|介護付き?|小規模|看護|総合|地域|利用|当|他|各|近く|近所|新しい|別の|同じ|その|この|当該|担当|併設|系列|法人|市内|区内|町内)+$`).test(pre) || /\d/.test(pre)) return null;
+      return [a, b];
+    }},
+  {cat:'medical', re:new RegExp(`(?<![${KANJI}])[${KANJI}${KATA}${HIRA}]{1,8}(?:内科|外科|整形外科|歯科|眼科|皮膚科|耳鼻科|耳鼻咽喉科|泌尿器科|精神科|心療内科|脳神経外科|循環器内科|消化器内科|呼吸器内科|婦人科|小児科|形成外科|リハビリテーション科)(?![${KANJI}])`, 'g'), fix:(s, a, b) => /^(?:内科|外科|整形外科|歯科|眼科|皮膚科|耳鼻科|耳鼻咽喉科|泌尿器科|精神科|心療内科|脳神経外科|循環器内科|消化器内科|呼吸器内科|婦人科|小児科|形成外科|リハビリテーション科|心療|整形|脳神経|循環器|消化器|呼吸器|総合|一般|訪問|かかりつけ)?(?:内科|外科|整形外科|歯科|眼科|皮膚科|耳鼻科|耳鼻咽喉科|泌尿器科|精神科|心療内科|脳神経外科|循環器内科|消化器内科|呼吸器内科|婦人科|小児科|形成外科|リハビリテーション科)$/.test(s.slice(a, b)) ? null : [a, b]},
   {cat:'medical', re:new RegExp(`[${KANJI}]{1,4} ?(?:医師|Dr\\.?)`, 'g'), fix:(s,a,b) => /^(主治|担当|専門|嘱託|かかりつけ)/.test(s.slice(a,b)) ? null : [a,b]},
-  {cat:'family', re:new RegExp(`(?:${KIN})[${SEP} :：(]+(${NM0}{1,6}(?: ?${NM}{1,6})?)(?=$|[${SEP} (様さ0-9:])`, 'dg'), grp:1, learn:true},
+  {cat:'family', re:new RegExp(`(?<![${KANJI}])(?:${KIN})[${SEP} :：(]+(${NM0}{1,6}(?: ?${NM}{1,6})?)(?=$|[${SEP} (様さ0-9:])`, 'dg'), grp:1, learn:true, fix:(s, a, b) => nameCell(s.slice(a, b)) ? [a, b] : null},
 ];
 
 function cutAtLabel(s, a, b){
@@ -506,6 +580,8 @@ function detectRow(row, enabled, dictRx){
       if (p.grp){ [a, b] = m.indices[p.grp]; } else { a = m.index; b = a + m[0].length; }
       if (p.cut) b = cutAtLabel(s, a, b);
       if (p.fix){ const r = p.fix(s, a, b); if (!r) continue; [a, b] = r; }
+      // OCR glues a field label to its value (主治医さくら整形外科): keep the label visible
+      const lead = LEAD_LABEL.exec(s.slice(a, b)); if (lead && lead[0].length < b - a) a += lead[0].length;
       add(a, b, p.cat);
     }
   }
@@ -545,7 +621,7 @@ function rangeToBoxes(row, a, b){
 
 function learnName(raw, set){
   const t = raw.replace(/[(（\d].*$/, '').replace(new RegExp(`^(?:${KIN})[\\s:：]*`), '').replace(/[様殿]$/, '').trim();
-  if (new RegExp(`^(?:${KIN})$`).test(t)) return;
+  if (new RegExp(`^(?:${KIN})$`).test(t) || !nameCell(t)) return;
   const parts = t.split(/\s+/).filter(Boolean);
   const full = parts.join('');
   const ok = new RegExp(`^[${KANJI}${KATA}${HIRA}]{2,12}$`);
@@ -560,10 +636,12 @@ function detectAll(){
   const learned = new Set();
   const all = new Set(LABELS.map(l => l.cat));
   for (const page of allPages()){
+    page.tableHits = tableNames(page).filter(h => enabled.has(h.cat));
+    for (const h of page.tableHits) learnName(page.rows[h.row].str.slice(h.a, h.b), learned);
     for (const row of page.rows){
       labelScan(row, (a, b, cat) => { if ((cat === 'name' || cat === 'family') && enabled.has(cat)) learnName(row.str.slice(a, b), learned); });
       const fam = PATTERNS.find(p => p.learn); fam.re.lastIndex = 0; let m;
-      if (enabled.has('family')) while ((m = fam.re.exec(row.str))) learnName(m[1], learned);
+      if (enabled.has('family')) while ((m = fam.re.exec(row.str))) if (nameCell(m[1])) learnName(m[1], learned);
     }
   }
   const custom = $('#words').value.split(/[\n、,，]+/).map(w => w.replace(/\s/g, '')).filter(w => w.length >= 1);
@@ -575,6 +653,7 @@ function detectAll(){
     const keep = page.boxes.filter(b => !b.auto);
     const autos = [];
     const rowMatches = page.rows.map(row => detectRow(row, enabled, dictRx));
+    for (const h of (page.tableHits || [])) if (!rowMatches[h.row].some(m => m.a <= h.a && m.b >= h.b)) rowMatches[h.row].push({ a:h.a, b:h.b, cat:h.cat });
     // an address that wraps: the short line right under it ending in a room number is the building + room
     if (enabled.has('address')) page.rows.forEach((row, i) => {
       const next = page.rows[i + 1]; if (!next) return;
@@ -675,6 +754,30 @@ function ocrCanvas(src){
   if (hi - lo < 120){ if (invert) hi = Math.min(255, lo + 200); else lo = Math.max(0, hi - 200); }
   const span = Math.max(1, hi - lo);
   for (let i = 0; i < d.length; i += 4){ let v = (d[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v; if (invert) v = 255 - v; d[i] = d[i+1] = d[i+2] = v; }
+  // erase table ruling lines: long straight runs of dark pixels confuse the OCR far more than anything else
+  const W = c.width, Hh = c.height, dark = i => d[i] < 140;
+  const hMin = Math.max(120, W * 0.06), vMin = Math.max(90, Hh * 0.035);
+  const wipe = [];
+  for (let y = 0; y < Hh; y++){
+    let run = 0;
+    for (let x = 0; x <= W; x++){
+      if (x < W && dark((y * W + x) * 4)) { run++; continue; }
+      if (run >= hMin) wipe.push([x - run, y, run, 1]);
+      run = 0;
+    }
+  }
+  for (let x = 0; x < W; x++){
+    let run = 0;
+    for (let y = 0; y <= Hh; y++){
+      if (y < Hh && dark((y * W + x) * 4)) { run++; continue; }
+      if (run >= vMin) wipe.push([x, y - run, 1, run]);
+      run = 0;
+    }
+  }
+  for (const [x0, y0, w, h] of wipe){
+    for (let y = Math.max(0, y0 - 1); y < Math.min(Hh, y0 + h + 1); y++)
+      for (let x = Math.max(0, x0 - 1); x < Math.min(W, x0 + w + 1); x++){ const i = (y * W + x) * 4; d[i] = d[i+1] = d[i+2] = 255; }
+  }
   ctx.putImageData(img, 0, 0);
   return { c, k };
 }
@@ -778,12 +881,15 @@ function renderDoc(doc){
   const ready = doc.done && !doc.error;
   el.innerHTML = `
     <div class="doc-head">
-      <span class="doc-name"></span>
-      ${doc.sample ? '<span class="tag">サンプル</span>' : ''}
-      ${doc.ocr ? '<span class="tag">写真・スキャンから読み取り</span>' : ''}
-      <span class="status"></span>
-      ${ready ? `<button class="btn" data-act="save"><svg class="i"><use href="#i-save"/></svg>${doc.kind === 'image' ? '画像で保存' : 'PDFで保存'}</button>` : ''}
-      <button class="btn ghost" data-act="remove" aria-label="この書類を閉じる">閉じる</button>
+      <div class="doc-top">
+        <span class="doc-name"></span>
+        <button class="btn remove" data-act="remove"><svg class="i"><use href="#i-x"/></svg>取り消す</button>
+      </div>
+      <div class="doc-meta">
+        ${doc.ocr ? '<span class="tag">写真・スキャンから読み取り</span>' : ''}
+        <span class="status"></span>
+        ${ready ? `<button class="btn" data-act="save"><svg class="i"><use href="#i-save"/></svg>${doc.kind === 'image' ? '画像で保存' : 'PDFで保存'}</button>` : ''}
+      </div>
     </div>
     ${doc.error ? '<div class="err"></div>' : ''}
     ${doc.warn ? '<div class="note" style="margin:10px 14px 0"></div>' : ''}
@@ -832,6 +938,7 @@ function updateCounts(){
   $('#undo').disabled = !state.undo.length;
   const any = state.docs.some(d => d.done && !d.error);
   $('#empty').hidden = state.docs.length > 0;
+  $('#clearAll').hidden = state.docs.length < 2;
   document.body.classList.toggle('has-docs', state.docs.length > 0);
   const ready = state.docs.filter(d => d.done && !d.error && d.pages.length);
   const onlyImages = ready.length > 0 && ready.every(d => d.kind === 'image');
@@ -847,7 +954,7 @@ function renderCats(){
   el.innerHTML = CATS.map(c => `<button class="chip" data-cat="${c.k}" aria-pressed="${c.on}"><span class="ck"><svg class="i"><use href="#i-check"/></svg></span>${esc(c.label)}<span class="n">0</span></button>`).join('');
   el.querySelectorAll('.chip').forEach(btn => btn.addEventListener('click', () => {
     const c = CATS.find(x => x.k === btn.dataset.cat); c.on = !c.on; btn.setAttribute('aria-pressed', c.on);
-    try { localStorage.setItem('sumi-cats', JSON.stringify(Object.fromEntries(CATS.map(x => [x.k, x.on])))); } catch (e) {}
+    try { localStorage.setItem('sumi-cats2', JSON.stringify(Object.fromEntries(CATS.map(x => [x.k, x.on])))); } catch (e) {}
     detectAll();
   }));
 }
@@ -972,6 +1079,17 @@ async function addFiles(files){
   }
   updateCounts();
 }
+function removeDoc(doc){
+  doc.pages.forEach(p => p.url && URL.revokeObjectURL(p.url));
+  state.docs = state.docs.filter(d => d !== doc);
+  const el = docEl(doc); if (el) el.remove();
+  state.undo = state.undo.filter(u => !doc.pages.includes(u.page));
+  updateCounts(); toast(`「${doc.name}」を取り消しました`);
+}
+$('#clearAll').addEventListener('click', () => {
+  const n = state.docs.length; [...state.docs].forEach(d => { d.pages.forEach(p => p.url && URL.revokeObjectURL(p.url)); const el = docEl(d); if (el) el.remove(); });
+  state.docs = []; state.undo = []; updateCounts(); toast(`${n}件の書類を取り消しました`);
+});
 $('#file').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addFiles(fs); });
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
@@ -980,10 +1098,7 @@ drop.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 docsEl.addEventListener('click', e => {
   const btn = e.target.closest('button[data-act]'); if (!btn) return;
   const id = +btn.closest('.doc').dataset.doc; const doc = state.docs.find(d => d.id === id); if (!doc) return;
-  if (btn.dataset.act === 'remove'){
-    doc.pages.forEach(p => p.url && URL.revokeObjectURL(p.url));
-    state.docs = state.docs.filter(d => d !== doc); docEl(doc).remove(); updateCounts();
-  }
+  if (btn.dataset.act === 'remove') removeDoc(doc);
   if (btn.dataset.act === 'save') saveDoc(doc, btn);
 });
 
@@ -1174,7 +1289,7 @@ $('#sheetCopy').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.3';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
