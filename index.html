@@ -125,6 +125,12 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 .bar{flex:1;height:8px;border-radius:999px;background:var(--hair);overflow:hidden;max-width:300px}
 .bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--accent-2));width:0;transition:width .25s}
 .err{color:#e11d48;font-size:.86rem;padding:4px 18px 18px}
+.empty{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;border-radius:var(--r-lg);padding:48px 20px;cursor:pointer}
+.empty-art{width:120px;padding:16px 14px;border-radius:12px;background:#fff;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;margin-bottom:6px}
+.empty-art i{display:block;height:7px;border-radius:3px;background:#dfe3ee}
+.empty-art i:nth-child(2){width:70%}
+.empty-art i.hl{width:55%;background:#141726}
+.empty strong{font-family:var(--display);font-size:1.1rem}
 .copybox{width:100%;min-height:160px;font-size:.8rem}
 /* floating dock */
 .dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:15;display:flex;align-items:center;gap:6px;padding:7px;border-radius:999px;max-width:calc(100% - 24px);box-shadow:var(--shadow-lg);background:var(--glass-strong)}
@@ -209,6 +215,11 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
         <span class="small">黄色＝自動で検出　ピンク＝手で追加</span>
       </div>
       <p class="hint" id="hint">黄色い枠が黒塗りされる場所です。枠をタップすると対象から外せます。</p>
+      <label class="empty glass" id="empty" for="file">
+        <span class="empty-art" aria-hidden="true"><i></i><i></i><i class="hl"></i><i></i></span>
+        <strong>まだ書類がありません</strong>
+        <span class="small">左の「PDF・写真を選ぶ」か、ここをタップして書類を追加してください。<br>ケアプラン・アセスメント・スクリーンショットなどに対応しています。</span>
+      </label>
       <div id="docs"></div>
     </main>
   </div>
@@ -668,66 +679,6 @@ async function processImage(doc, file){
   await finishPage(page, canvas, runs);
 }
 
-/* ---------- sample document (fictional) ---------- */
-async function makeSample(){
-  const W = 1190, Hh = 1684;
-  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = Hh;
-  const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, Hh);
-  const runs = [];
-  const FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif';
-  const T = (x, y, str, size = 21, bold = false, color = '#111') => {
-    ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; ctx.fillStyle = color; ctx.textBaseline = 'alphabetic'; ctx.fillText(str, x, y);
-    const chars = []; let acc = 0;
-    for (const c of str){ const cw = ctx.measureText(c).width; chars.push({ c, x0:x + acc, x1:x + acc + cw, y0:y - size * 0.9, y1:y + size * 0.16 }); acc += cw; }
-    runs.push({ chars, x0:x, x1:x + acc, y0:y - size * 0.9, y1:y + size * 0.16 });
-  };
-  const L = (x0, y0, x1, y1) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
-  ctx.strokeStyle = '#333'; ctx.lineWidth = 1.6;
-  T(70, 70, '第1表', 18);
-  T(400, 110, '居宅サービス計画書（1）', 36, true);
-  T(800, 160, '作成年月日　令和8年11月20日', 19);
-  const X0 = 70, X1 = 1120; let y = 185;
-  const row = (cells, h = 62) => {
-    L(X0, y, X1, y); L(X0, y, X0, y + h); L(X1, y, X1, y + h);
-    cells.forEach(([x, txt, opt]) => { if (x > X0) L(x, y, x, y + h); if (txt) T(x + 14, y + h / 2 + 8, txt, opt && opt.size || 21, opt && opt.bold); });
-    y += h;
-  };
-  row([[X0, '利用者名', {bold:true}], [250, '山辺 花子 様'], [560, '生年月日', {bold:true}], [720, '昭和12年4月8日']]);
-  row([[X0, '住所', {bold:true}], [250, '〒190-0012　東京都みどり市さくら町1丁目2番3号']]);
-  row([[X0, '電話番号', {bold:true}], [250, '042-123-4567'], [560, '被保険者番号', {bold:true}], [720, '0012345678']]);
-  row([[X0, '居宅サービス計画作成者氏名', {bold:true, size:19}], [400, '支援 一郎']]);
-  row([[X0, '居宅介護支援事業所', {bold:true, size:19}], [400, 'みどり居宅介護支援事業所']]);
-  row([[X0, '認定日', {bold:true}], [250, '令和8年10月1日'], [560, '認定の有効期間', {bold:true}], [720, '令和8年10月1日〜令和10年9月30日', {size:18}]]);
-  row([[X0, '要介護状態区分', {bold:true}], [250, '要支援・要介護1・【要介護2】・要介護3・要介護4・要介護5']]);
-  L(X0, y, X1, y);
-  const block = (title, lines, h) => {
-    y += 22; T(X0, y, title, 20, true); y += 12;
-    L(X0, y, X1, y); L(X0, y, X0, y + h); L(X1, y, X1, y + h); L(X0, y + h, X1, y + h);
-    lines.forEach((ln, i) => T(X0 + 18, y + 40 + i * 38, ln, 20));
-    y += h;
-  };
-  block('利用者及び家族の生活に対する意向を踏まえた課題分析の結果', [
-    '本人：住み慣れた自宅で、できるだけ自分のことは自分で続けたい。',
-    '長男（山辺 健一さん）：母が安全に暮らせるよう、日中の見守りをお願いしたい。',
-    '膝の痛みがあり、屋内の移動時にふらつきが見られる。',
-  ], 150);
-  block('介護認定審査会の意見及びサービスの種類の指定', ['特になし'], 70);
-  block('総合的な援助の方針', [
-    '山辺花子様が自宅で安心して生活を続けられるよう、さくら台クリニックの',
-    '山本医師と連携し、服薬管理と転倒予防を中心に支援します。',
-    '緊急連絡先：長男 山辺 健一（090-9876-5432）',
-    '連絡用メール：kenichi.yamabe@example.jp',
-  ], 190);
-  block('生活援助中心型の算定理由', ['1. 一人暮らし　　2. 家族等が障害、疾病等　　3. その他'], 70);
-  y += 50; T(X0, y, '利用者同意欄　　　　年　　月　　日　　氏名', 20);
-  T(X0, Hh - 60, 'サンプル書類：登場する人物・住所・番号はすべて架空のものです', 17, false, '#888');
-  const doc = { id: state.seq++, name:'サンプル_居宅サービス計画書（架空）', kind:'sample', pages:[], total:1, sample:true };
-  const page = { n:1, boxes:[], ptW:595.28, ptH:841.89 };
-  doc.pages.push(page);
-  await finishPage(page, canvas, runs);
-  return doc;
-}
-
 /* ---------- rendering ---------- */
 const docsEl = $('#docs');
 function docEl(doc){ return docsEl.querySelector(`[data-doc="${doc.id}"]`); }
@@ -784,12 +735,14 @@ function renderAllOverlays(){
   }
 }
 function updateCounts(){
+  state.ver = (state.ver || 0) + 1;
   const counts = {}; let total = 0;
   for (const p of allPages()) for (const b of p.boxes) if (b.on){ total++; counts[b.cat] = (counts[b.cat] || 0) + 1; }
   $('#total').textContent = total;
   CATS.forEach(c => { const n = document.querySelector(`[data-cat="${c.k}"] .n`); if (n) n.textContent = c.on ? (counts[c.k] || 0) : '–'; });
   $('#undo').disabled = !state.undo.length;
   const any = state.docs.some(d => d.done && !d.error);
+  $('#empty').hidden = state.docs.length > 0;
   $('#saveAll').disabled = !any; $('#copyText').disabled = !any; $('#saveDock').disabled = !any;
 }
 
@@ -910,7 +863,7 @@ async function addFiles(files){
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     const isImg = file.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp|gif|bmp)$/i.test(file.name);
     if (!isPdf && !isImg){ toast(`${file.name} はPDFか画像ではないため追加できません`); continue; }
-    const doc = { id: state.seq++, name:file.name, kind: isPdf ? 'pdf' : 'image', pages:[], done:false };
+    const doc = { id: state.seq++, name:file.name, kind: isPdf ? 'pdf' : 'image', png: !isPdf && (file.type === 'image/png' || /\.png$/i.test(file.name)), pages:[], done:false };
     state.docs.push(doc); renderDoc(doc);
     docEl(doc).scrollIntoView({ behavior:'smooth', block:'start' });
     try { if (isPdf) await processPdf(doc, file); else await processImage(doc, file); }
@@ -961,7 +914,24 @@ async function buildPdf(docs){
   pdf.setProperties({ title:'', subject:'', author:'', keywords:'', creator:'' });
   return pdf.output('blob');
 }
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+// Phones/tablets: open the share sheet so images can go straight to the Photos app. Returns true when handled.
+async function shareFiles(items){
+  if (downloads || !isTouch() || !navigator.canShare) return false;
+  const files = items.map(it => new File([it.blob], it.filename, { type: it.blob.type }));
+  if (!navigator.canShare({ files })) return false;
+  try { await navigator.share({ files }); state.pending = null; }
+  catch (e) {
+    if (e && e.name === 'AbortError') { toast('保存をキャンセルしました'); return true; }
+    if (e && e.name === 'NotAllowedError') { // image took too long to prepare; the next tap shares instantly
+      state.pending = { ver: state.ver, items }; toast('準備ができました。もう一度「保存」を押してください'); return true;
+    }
+    return false;
+  }
+  return true;
+}
 async function offer(filename, blob){
+  if (/\.(jpe?g|png)$/i.test(filename) && await shareFiles([{ filename, blob }])) return;
   if (!downloads){
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = filename; a.rel = 'noopener';
@@ -980,22 +950,44 @@ async function offer(filename, blob){
   }
 }
 async function saveDoc(doc, btn){
-  btn.disabled = true; const label = btn.textContent; btn.textContent = '作成中…';
+  btn.disabled = true; const label = btn.innerHTML; btn.textContent = "作成中…";
   try {
-    if (doc.kind === 'image'){ const c = await flatten(doc.pages[0]); const blob = await canvasToBlob(c, 'image/jpeg', 0.92); await offer(`${baseName(doc.name)}_黒塗り.jpg`, blob); }
+    if (doc.kind === 'image'){
+      if (state.pending && state.pending.ver === state.ver && state.pending.items.length === 1 && state.pending.items[0].filename.startsWith(baseName(doc.name) + '_')){ const items = state.pending.items; state.pending = null; if (await shareFiles(items)) { btn.disabled = false; btn.innerHTML = label; return; } }
+      const it = await imageItem(doc); await offer(it.filename, it.blob);
+    }
     else { const blob = await buildPdf([doc]); await offer(`${baseName(doc.name)}_黒塗り.pdf`, blob); }
   } catch (e){ console.error(e); toast('保存用ファイルを作れませんでした'); }
-  btn.disabled = false; btn.textContent = label;
+  btn.disabled = false; btn.innerHTML = label;
 }
 $('#saveAll').addEventListener('click', async e => {
   const docs = state.docs.filter(d => d.done && !d.error && d.pages.length); if (!docs.length) return;
-  const btn = e.currentTarget; btn.disabled = true; const label = btn.textContent; btn.textContent = '作成中…';
+  const btn = e.currentTarget; btn.disabled = true; const label = btn.innerHTML; btn.textContent = "作成中…";
   try { const blob = await buildPdf(docs); await offer(docs.length === 1 ? `${baseName(docs[0].name)}_黒塗り.pdf` : `黒塗り書類_${docs.length}件.pdf`, blob); }
   catch (err){ console.error(err); toast('保存用ファイルを作れませんでした'); }
-  btn.disabled = false; btn.textContent = label;
+  btn.disabled = false; btn.innerHTML = label;
 });
 
-$('#saveDock').addEventListener('click', () => $('#saveAll').click());
+// Screenshots/photos keep their format (PNG stays PNG so text stays sharp).
+async function imageItem(doc){
+  const c = await flatten(doc.pages[0]);
+  const png = doc.png;
+  const blob = await canvasToBlob(c, png ? 'image/png' : 'image/jpeg', 0.92);
+  c.width = c.height = 0;
+  return { filename: `${baseName(doc.name)}_黒塗り.${png ? 'png' : 'jpg'}`, blob };
+}
+// Dock save: only images → save them as images; otherwise one PDF.
+$('#saveDock').addEventListener('click', async e => {
+  const docs = state.docs.filter(d => d.done && !d.error && d.pages.length); if (!docs.length) return;
+  if (!docs.every(d => d.kind === 'image')) return $('#saveAll').click();
+  if (state.pending && state.pending.ver === state.ver){ const items = state.pending.items; state.pending = null; if (await shareFiles(items)) return; }
+  const btn = e.currentTarget; btn.disabled = true;
+  try {
+    const items = []; for (const d of docs) items.push(await imageItem(d));
+    if (!(await shareFiles(items))) for (const it of items) await offer(it.filename, it.blob);
+  } catch (err){ console.error(err); toast('保存用の画像を作れませんでした'); }
+  btn.disabled = false;
+});
 
 function redactedText(){
   const out = [];
@@ -1034,7 +1026,6 @@ $('#copyText').addEventListener('click', async () => {
 /* ---------- start ---------- */
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 renderCats(); setMode('review'); updateCounts();
-makeSample().then(doc => { doc.done = true; state.docs.push(doc); renderDoc(doc); detectAll(); renderDoc(doc); }).catch(e => console.error(e));
 })();
 </script>
 </body></html>
