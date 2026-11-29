@@ -115,8 +115,11 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 .bx.off{fill:transparent;stroke:#8a90a6;stroke-dasharray:6 4;stroke-width:1.5}
 .final .bx.on{fill:#000;stroke:#000}
 .final .bx.off{display:none}
-.draw svg{touch-action:none;cursor:crosshair}
-.draw .bx{pointer-events:none}
+.draw svg{touch-action:pinch-zoom;cursor:crosshair}
+.draw .bx,.draw .wd{pointer-events:none}
+.wd{fill:transparent;stroke:var(--accent);stroke-opacity:.28;stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke;cursor:pointer}
+.wd:hover{fill:var(--accent-soft);stroke-opacity:.7}
+.final .wd,.draw .wd{display:none}
 .tmp{fill:var(--manual-fill);stroke:var(--manual);stroke-width:2;vector-effect:non-scaling-stroke}
 .busy{display:flex;align-items:center;gap:12px;padding:6px 18px 20px;font-size:.88rem;color:var(--ink-2)}
 .bar{flex:1;height:8px;border-radius:999px;background:var(--hair);overflow:hidden;max-width:300px}
@@ -321,6 +324,7 @@ const H = '[-ー−‐–—]';
 const NM = `[${KANJI}${KATA}${HIRA}]`;
 const NM0 = `[${KANJI}${KATA}]`;
 const KIN = '長男|長女|次男|次女|三男|三女|夫|妻|息子|娘|嫁|婿|孫|義母|義父|義姉|義妹|兄|弟|姉|妹|甥|姪|キーパーソン';
+const SURNAMES = '佐藤|鈴木|高橋|田中|伊藤|渡辺|渡邊|山本|中村|小林|加藤|吉田|山田|佐々木|山口|松本|井上|木村|林|斎藤|斉藤|清水|山崎|森|池田|橋本|阿部|石川|山下|中島|石井|小川|前田|岡田|長谷川|藤田|後藤|近藤|村上|遠藤|青木|坂本|斉藤|福田|太田|西村|藤井|金子|岡本|藤原|中野|三浦|原田|中川|松田|竹内|小野|田村|中山|和田|石田|森田|上田|内田|柴田|酒井|宮崎|横山|高木|安藤|宮本|大野|小島|谷口|今井|工藤|高田|増田|丸山|杉山|村田|大塚|新井|小山|平野|藤本|河野|上野|野口|武田|松井|千葉|岩崎|菅原|木下|久保|佐野|野村|松尾|市川|菊地|菊池|杉本|古川|大西|島田|水野|桜井|高野|渡部|吉川|山内|西田|飯田|菅野|服部|小松|北村|安田|五十嵐|川口|平田|関|中田|久保田|岩田|辻|樋口|山中|本田|永井|川村|大久保|野崎|荒木|田口|黒田|高山|松岡|小池|堀|小西|浅野|北川|吉村';
 const STOP_HONOR = /(利用者|家族|皆|各位|本人|お客|患者|主治医|先生|担当者|関係者|事業所|ケアマネ|ヘルパー|職員|御中|保護者|市長|区長|町長|村長|様方)$/;
 
 const LABELS = [
@@ -398,6 +402,8 @@ const PATTERNS = [
   {cat:'birth', re:/(?<!\d)19[0-5]\d ?[年.\/-] ?\d{1,2} ?[月.\/-] ?\d{1,2} ?日?/g},
   {cat:'name', re:new RegExp(`(${NM}{2,9}) ?(?:様|殿)`, 'dg'), grp:1,
     fix:(s, a, b) => { while (a < b && new RegExp(`[${HIRA}]`).test(s[a]) && b - a > 2) a++; const t = s.slice(a, b).replace(/\s/g,''); if (STOP_HONOR.test(t) || t.length < 2) return null; return [a, b]; }},
+  {cat:'name', re:new RegExp(`(?<![${KANJI}])(?:${SURNAMES}) ?[${KANJI}${HIRA}${KATA}]{1,3}(?=$|[${SEP} 様さ殿(:、,])`, 'g'),
+    fix:(s, a, b) => /(病院|医院|医師|先生|市|区|町|村|県|駅|店|課|科|部|室)$/.test(s.slice(a, b)) ? null : [a, b]},
   {cat:'medical', re:new RegExp(`[${KANJI}${KATA}${HIRA}A-Za-z0-9・]{1,15}(?:病院|医院|クリニック|診療所)`, 'g')},
   {cat:'medical', re:new RegExp(`[${KANJI}]{1,4} ?(?:医師|Dr\\.?)`, 'g'), fix:(s,a,b) => /^(主治|担当|専門|嘱託|かかりつけ)/.test(s.slice(a,b)) ? null : [a,b]},
   {cat:'family', re:new RegExp(`(?:${KIN})[${SEP} :：(]+(${NM0}{1,6}(?: ?${NM}{1,6})?)(?=$|[${SEP} (様さ0-9:])`, 'dg'), grp:1, learn:true},
@@ -554,20 +560,42 @@ function ocrWords(data){
   (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => (l.words || []).forEach(w => out.push(w)))));
   return out;
 }
+// Prepares a photo or screenshot for OCR: grayscale, stretch contrast, flip light-on-dark screens, enlarge small images.
+function ocrCanvas(src){
+  const k = Math.max(src.width, src.height) < 1800 ? 2 : 1;
+  const c = document.createElement('canvas'); c.width = src.width * k; c.height = src.height * k;
+  const ctx = c.getContext('2d', { willReadFrequently:true });
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(src, 0, 0, c.width, c.height);
+  const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+  const hist = new Uint32Array(256); let sum = 0; const n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4){ const y = (d[i] * 299 + d[i+1] * 587 + d[i+2] * 114) / 1000 | 0; d[i] = y; hist[y]++; sum += y; }
+  let lo = 0, hi = 255, acc = 0;
+  for (; lo < 255; lo++){ acc += hist[lo]; if (acc > n * 0.01) break; }
+  acc = 0; for (; hi > 0; hi--){ acc += hist[hi]; if (acc > n * 0.01) break; }
+  const invert = sum / n < 110;
+  const span = Math.max(1, hi - lo);
+  for (let i = 0; i < d.length; i += 4){ let v = (d[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v; if (invert) v = 255 - v; d[i] = d[i+1] = d[i+2] = v; }
+  ctx.putImageData(img, 0, 0);
+  return { c, k };
+}
+
 async function ocrRuns(canvas, onProg){
   const worker = await getOCR();
   ocrProgress = m => { if (m.status === 'recognizing text' && onProg) onProg(m.progress); };
-  const { data } = await worker.recognize(canvas, {}, { blocks:true, text:true });
+  const prep = ocrCanvas(canvas);
+  const { data } = await worker.recognize(prep.c, {}, { blocks:true, text:true });
+  const k = prep.k; prep.c.width = prep.c.height = 0;
   ocrProgress = null;
+  const sc = bb => ({ x0:bb.x0 / k, y0:bb.y0 / k, x1:bb.x1 / k, y1:bb.y1 / k });
   const runs = [];
   for (const w of ocrWords(data)){
     const txt = (w.text || '').trim(); if (!txt || /^[|｜_—=\-~〜]+$/.test(txt)) continue;
     if (w.confidence < 20 && !/[\d一-鿿]/.test(txt)) continue;
-    let chars;
+    let chars; const wb = sc(w.bbox);
     const syms = (w.symbols || []).filter(s => s.text && s.text.trim() && !/^[|｜]$/.test(s.text.trim()));
-    if (syms.length){ chars = syms.map(s => ({ c:s.text, x0:s.bbox.x0, y0:w.bbox.y0, x1:s.bbox.x1, y1:w.bbox.y1 })); }
-    else { const cs = [...txt]; const cw = (w.bbox.x1 - w.bbox.x0) / cs.length; chars = cs.map((c, i) => ({ c, x0:w.bbox.x0 + i*cw, x1:w.bbox.x0 + (i+1)*cw, y0:w.bbox.y0, y1:w.bbox.y1 })); }
-    runs.push({ chars, x0:w.bbox.x0, x1:w.bbox.x1, y0:w.bbox.y0, y1:w.bbox.y1 });
+    if (syms.length){ chars = syms.map(s => { const b = sc(s.bbox); return { c:s.text, x0:b.x0, y0:wb.y0, x1:b.x1, y1:wb.y1 }; }); }
+    else { const cs = [...txt]; const cw = (wb.x1 - wb.x0) / cs.length; chars = cs.map((c, i) => ({ c, x0:wb.x0 + i*cw, x1:wb.x0 + (i+1)*cw, y0:wb.y0, y1:wb.y1 })); }
+    runs.push({ chars, ...wb });
   }
   return runs;
 }
@@ -577,6 +605,19 @@ async function finishPage(page, canvas, runs){
   const blob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
   page.url = URL.createObjectURL(blob);
   page.rows = buildRows(runs);
+  page.words = [];
+  page.rows.forEach((row, ri) => {
+    let a = null;
+    const flush = b => {
+      if (a === null) return;
+      const bxs = rangeToBoxes(row, a, b);
+      if (bxs.length) { const u = bxs.reduce((p, q) => ({ x0:Math.min(p.x0, q.x0), y0:Math.min(p.y0, q.y0), x1:Math.max(p.x1, q.x1), y1:Math.max(p.y1, q.y1) })); page.words.push({ row:ri, a, b, ...u }); }
+      a = null;
+    };
+    row.chars.forEach((ch, i) => { if (ch.n === SEP || ch.n === ' ') flush(i); else if (a === null) a = i; });
+    flush(row.chars.length);
+  });
+  page.nChars = page.rows.reduce((s, r) => s + r.chars.filter(c => c.x0 !== undefined).length, 0);
   canvas.width = canvas.height = 0;
 }
 
@@ -709,7 +750,8 @@ function renderDoc(doc){
     ${doc.done ? '' : '<div class="busy"><span class="bmsg">準備中</span><span class="bar"><i></i></span></div>'}
     <div class="pages"></div>`;
   el.querySelector('.doc-name').textContent = doc.name;
-  el.querySelector('.status').textContent = doc.done && !doc.error ? `${doc.pages.length}ページ` : '';
+  const nChars = doc.pages.reduce((s, p) => s + (p.nChars || 0), 0);
+  el.querySelector('.status').textContent = doc.done && !doc.error ? `${doc.pages.length}ページ・${nChars}文字を読み取り` : '';
   if (doc.error) el.querySelector('.err').textContent = doc.error;
   if (doc.warn) el.querySelector('.note').textContent = doc.warn;
   const pagesEl = el.querySelector('.pages');
@@ -733,7 +775,8 @@ function setStatus(doc, msg, frac){
 
 function renderOverlay(pe, page){
   const svg = pe.querySelector('svg');
-  svg.innerHTML = page.boxes.map(b => `<rect class="bx ${b.on ? 'on' : 'off'} ${b.auto ? '' : 'manual'}" data-id="${b.id}" x="${b.x0.toFixed(1)}" y="${b.y0.toFixed(1)}" width="${(b.x1 - b.x0).toFixed(1)}" height="${(b.y1 - b.y0).toFixed(1)}" rx="2"><title>${esc(TAGS[b.cat] || '')}${b.text ? '：' + esc(b.text) : ''}</title></rect>`).join('');
+  const words = (page.words || []).map((w, i) => `<rect class="wd" data-w="${i}" x="${w.x0.toFixed(1)}" y="${w.y0.toFixed(1)}" width="${(w.x1 - w.x0).toFixed(1)}" height="${(w.y1 - w.y0).toFixed(1)}"></rect>`).join('');
+  svg.innerHTML = words + page.boxes.map(b => `<rect class="bx ${b.on ? 'on' : 'off'} ${b.auto ? '' : 'manual'}" data-id="${b.id}" x="${b.x0.toFixed(1)}" y="${b.y0.toFixed(1)}" width="${(b.x1 - b.x0).toFixed(1)}" height="${(b.y1 - b.y0).toFixed(1)}" rx="2"><title>${esc(TAGS[b.cat] || '')}${b.text ? '：' + esc(b.text) : ''}</title></rect>`).join('');
 }
 function renderAllOverlays(){
   for (const doc of state.docs) for (const page of doc.pages){
@@ -770,15 +813,31 @@ function attachPageEvents(pe, doc, page){
   let start = null, tmp = null;
   svg.addEventListener('click', e => {
     if (state.mode !== 'review') return;
+    const wr = e.target.closest('rect.wd');
+    if (wr){
+      const w = page.words[+wr.dataset.w]; if (!w) return;
+      const p = svgPoint(svg, e);
+      const r = pickRun(page.rows[w.row], w.a, w.b, p.x);
+      const bxs = rangeToBoxes(page.rows[w.row], r[0], r[1]); if (!bxs.length) return;
+      const text = page.rows[w.row].str.slice(r[0], r[1]).replace(/\s+/g, ' ');
+      for (const bx of bxs){ const b = { id: state.seq++, ...bx, cat:'manual', text, auto:false, on:true }; page.boxes.push(b); state.undo.push({ type:'add', page, box:b }); }
+      renderOverlay(pe, page); updateCounts();
+      toast(`「${text}」を黒塗りにしました`);
+      return;
+    }
     const rect = e.target.closest('rect.bx'); if (!rect) return;
     const b = page.boxes.find(x => x.id === +rect.dataset.id); if (!b) return;
     b.on = !b.on; state.undo.push({ type:'toggle', page, box:b });
     renderOverlay(pe, page); updateCounts();
     toast(`${TAGS[b.cat]}${b.text ? '「' + b.text + '」' : ''}を${b.on ? '黒塗りに戻しました' : '対象から外しました'}`);
   });
+  const pointers = new Set();
+  const cancelDraw = () => { start = null; if (tmp){ tmp.remove(); tmp = null; } };
   svg.addEventListener('pointerdown', e => {
     if (state.mode !== 'draw') return;
-    e.preventDefault(); svg.setPointerCapture(e.pointerId);
+    pointers.add(e.pointerId);
+    if (pointers.size > 1){ cancelDraw(); return; } // two fingers = pinch zoom, not drawing
+    svg.setPointerCapture(e.pointerId);
     start = svgPoint(svg, e);
     tmp = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); tmp.setAttribute('class', 'tmp'); svg.appendChild(tmp);
   });
@@ -789,6 +848,7 @@ function attachPageEvents(pe, doc, page){
     tmp.setAttribute('width', Math.abs(p.x - start.x)); tmp.setAttribute('height', Math.abs(p.y - start.y));
   });
   const end = e => {
+    pointers.delete(e.pointerId);
     if (!start) return;
     const p = svgPoint(svg, e);
     const b = { id: state.seq++, x0:Math.min(start.x, p.x), y0:Math.min(start.y, p.y), x1:Math.max(start.x, p.x), y1:Math.max(start.y, p.y), cat:'manual', text:'', auto:false, on:true };
@@ -798,7 +858,28 @@ function attachPageEvents(pe, doc, page){
     renderOverlay(pe, page); updateCounts();
   };
   svg.addEventListener('pointerup', end);
-  svg.addEventListener('pointercancel', () => { start = null; if (tmp){ tmp.remove(); tmp = null; } });
+  svg.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); cancelDraw(); });
+}
+
+// Picks the part of a word the user tapped: short words whole, long ones only the same-script run under the finger.
+function charClass(c){
+  if (!c) return 'x';
+  if (/[一-鿿々〆ヶ]/.test(c)) return 'k';
+  if (/[ァ-ヺー]/.test(c)) return 'K';
+  if (/[ぁ-ゖ]/.test(c)) return 'h';
+  if (/[0-9\-()]/.test(c)) return 'd';
+  if (/[A-Za-z@._+]/.test(c)) return 'l';
+  return 'x';
+}
+function pickRun(row, a, b, x){
+  if (b - a <= 12) return [a, b];
+  let idx = a, best = Infinity;
+  for (let i = a; i < b; i++){ const ch = row.chars[i]; if (ch.x0 === undefined) continue; const d = x < ch.x0 ? ch.x0 - x : x > ch.x1 ? x - ch.x1 : 0; if (d < best){ best = d; idx = i; } }
+  const cls = charClass(row.chars[idx].n);
+  let s = idx, t = idx + 1;
+  while (s > a && charClass(row.chars[s - 1].n) === cls) s--;
+  while (t < b && charClass(row.chars[t].n) === cls) t++;
+  return [s, t];
 }
 
 function applyModeClasses(){
@@ -808,8 +889,8 @@ function setMode(m){
   state.mode = m;
   $('#mReview').setAttribute('aria-pressed', m === 'review'); $('#mDraw').setAttribute('aria-pressed', m === 'draw');
   $('#hint').textContent = m === 'draw'
-    ? '消したいところを指・ペン・マウスでなぞって四角く囲みます。スクロールするときは「確認」に戻してください。'
-    : '黄色い枠が黒塗りされる場所です。枠をタップすると対象から外せます。漏れは下の「手で囲む」で追加できます。';
+    ? '消したいところを1本指・ペン・マウスでなぞって囲みます。2本指でつまむと拡大・縮小できます。スクロールは「確認」に戻してから。'
+    : '黄色い枠が黒塗りされる場所です。枠をタップすると外せます。点線の枠（読み取った文字）をタップすると黒塗りに追加できます。';
   applyModeClasses();
 }
 $('#mReview').addEventListener('click', () => setMode('review'));
@@ -835,7 +916,10 @@ async function addFiles(files){
     try { if (isPdf) await processPdf(doc, file); else await processImage(doc, file); }
     catch (e){ console.error(e); doc.error = (e && e.message && /[ぁ-ん]/.test(e.message)) ? e.message : 'このファイルは読み込めませんでした。パスワード付きPDFや壊れたファイルでないか確認してください。'; }
     doc.done = true;
+    if (!doc.error && doc.ocr && !doc.warn && doc.pages.reduce((s, p) => s + (p.nChars || 0), 0) < 5)
+      doc.warn = '文字をほとんど読み取れませんでした。手書き・暗い写真・ぼやけた写真は苦手です。「手で囲む」で消す場所を指定してください。';
     detectAll(); renderDoc(doc);
+    if (!doc.error && doc.ocr) toast('読み取った文字には点線の枠が付きます。タップすると黒塗りにできます');
   }
   updateCounts();
 }
