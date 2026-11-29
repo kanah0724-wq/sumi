@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="書類墨塗り"><meta name="robots" content="noindex"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>書類墨塗り</title>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="スミヌリ"><meta name="robots" content="noindex"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>スミヌリ</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@500;700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap">
@@ -190,7 +190,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
     <div class="brand">
       <span class="app-icon" aria-hidden="true"><i></i><i></i></span>
       <div>
-        <h1>書類墨塗り</h1>
+        <h1>スミヌリ</h1>
         <p class="sub">ケアプラン・アセスメントの個人情報を自動で黒塗り</p>
       </div>
     </div>
@@ -1086,9 +1086,9 @@ $('#copyText').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.4.2';
+const APP_VERSION = '1.4.3';
 const APP_DATE = '2026年11月29日';
-$('#ver').textContent = `書類墨塗り バージョン ${APP_VERSION}（${APP_DATE}更新）`;
+$('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
 function goLatest(v){ location.replace(location.pathname + '?v=' + encodeURIComponent(v)); }
 let updDismissed = null;
