@@ -201,6 +201,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
   <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></symbol>
   <symbol id="i-text" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h7"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4"/><path d="M12 17h.01"/></symbol>
 </svg>
@@ -782,6 +783,39 @@ function ocrCanvas(src){
   return { c, k };
 }
 
+function rotateCanvas(src, deg){
+  if (!deg) return src;
+  const c = document.createElement('canvas');
+  const swap = deg === 90 || deg === 270;
+  c.width = swap ? src.height : src.width; c.height = swap ? src.width : src.height;
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.translate(c.width / 2, c.height / 2); ctx.rotate(deg * Math.PI / 180); ctx.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
+}
+// Try-reads a small copy in each orientation and returns the angle (clockwise) that makes the text upright.
+async function bestRotation(canvas, onStep){
+  const worker = await getOCR();
+  const k = Math.min(1, 1300 / Math.max(canvas.width, canvas.height));
+  const small = document.createElement('canvas'); small.width = Math.round(canvas.width * k); small.height = Math.round(canvas.height * k);
+  small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+  const score = async deg => {
+    const prep = ocrCanvas(rotateCanvas(small, deg));
+    const { data } = await worker.recognize(prep.c, {}, { blocks:true, text:true });
+    prep.c.width = prep.c.height = 0;
+    let n = 0;
+    for (const w of ocrWords(data)){ const t = (w.text || '').trim(); if (w.confidence >= 60 && /[\u3040-\u30FF\u4E00-\u9FFF0-9]/.test(t)) n += [...t].length; }
+    return n;
+  };
+  const results = {};
+  for (const deg of [0, 90, 270, 180]){
+    if (onStep) onStep(deg);
+    results[deg] = await score(deg);
+    if (deg === 0 && results[0] >= 40) return 0; // clearly upright already
+  }
+  small.width = small.height = 0;
+  let best = 0; for (const d of [90, 270, 180]) if (results[d] > results[best] * 1.3 + 5) best = d;
+  return best;
+}
 async function ocrRuns(canvas, onProg){
   const worker = await getOCR();
   ocrProgress = m => { if (m.status === 'recognizing text' && onProg) onProg(m.progress); };
@@ -835,7 +869,7 @@ async function processPdf(doc, file){
     const vp1 = p.getViewport({ scale:1 });
     const scale = Math.min(2.6, 1500 / vp1.width);
     const vp = p.getViewport({ scale });
-    const canvas = document.createElement('canvas'); canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+    let canvas = document.createElement('canvas'); canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
     const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     await p.render({ canvasContext:ctx, viewport:vp }).promise;
     page.ptW = vp1.width; page.ptH = vp1.height;
@@ -845,7 +879,11 @@ async function processPdf(doc, file){
     if (nChars < 15){
       doc.ocr = true;
       setStatus(doc, `${i} / ${pdf.numPages} ページ目の文字を読み取り中（スキャンPDF）`, (i - 1) / pdf.numPages);
-      try { runs = await ocrRuns(canvas, pr => setStatus(doc, `${i} / ${pdf.numPages} ページ目の文字を読み取り中（スキャンPDF）`, (i - 1 + pr) / pdf.numPages)); }
+      try {
+        const deg = await bestRotation(canvas);
+        if (deg){ const r = rotateCanvas(canvas, deg); canvas.width = canvas.height = 0; canvas = r; if (deg !== 180) [page.ptW, page.ptH] = [page.ptH, page.ptW]; }
+        runs = await ocrRuns(canvas, pr => setStatus(doc, `${i} / ${pdf.numPages} ページ目の文字を読み取り中（スキャンPDF）`, (i - 1 + pr) / pdf.numPages));
+      }
       catch (e) { doc.warn = '文字の読み取りができませんでした。「手で囲む」で消す場所を指定してください。'; console.error(e); }
     }
     await finishPage(page, canvas, runs);
@@ -863,12 +901,16 @@ async function processImage(doc, file){
   const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   URL.revokeObjectURL(url);
   const page = { n:1, boxes:[] }; doc.pages.push(page); doc.total = 1; doc.ocr = true;
-  page.ptW = canvas.width * 0.5; page.ptH = canvas.height * 0.5;
-  let runs = [];
-  setStatus(doc, '文字を読み取り中（初回は準備に少し時間がかかります）', 0);
-  try { runs = await ocrRuns(canvas, pr => setStatus(doc, '文字を読み取り中', pr)); }
+  let runs = [], cv = canvas;
+  setStatus(doc, '写真の向きを確認中（初回は準備に少し時間がかかります）', 0);
+  try {
+    const deg = await bestRotation(canvas, d => setStatus(doc, '写真の向きを確認中', [0, 90, 270, 180].indexOf(d) / 8));
+    if (deg){ cv = rotateCanvas(canvas, deg); canvas.width = canvas.height = 0; doc.rotated = deg; }
+    runs = await ocrRuns(cv, pr => setStatus(doc, '文字を読み取り中', 0.5 + pr / 2));
+  }
   catch (e) { doc.warn = '文字の読み取りができませんでした。「手で囲む」で消す場所を指定してください。'; console.error(e); }
-  await finishPage(page, canvas, runs);
+  page.ptW = cv.width * 0.5; page.ptH = cv.height * 0.5;
+  await finishPage(page, cv, runs);
 }
 
 /* ---------- rendering ---------- */
@@ -888,6 +930,7 @@ function renderDoc(doc){
       <div class="doc-meta">
         ${doc.ocr ? '<span class="tag">写真・スキャンから読み取り</span>' : ''}
         <span class="status"></span>
+        ${ready && doc.ocr ? `<button class="btn" data-act="rotate" title="90°回して読み直す"><svg class="i"><use href="#i-rotate"/></svg>回転</button>` : ''}
         ${ready ? `<button class="btn" data-act="save"><svg class="i"><use href="#i-save"/></svg>${doc.kind === 'image' ? '画像で保存' : 'PDFで保存'}</button>` : ''}
       </div>
     </div>
@@ -1079,6 +1122,27 @@ async function addFiles(files){
   }
   updateCounts();
 }
+// Turns every page of a photo/scan 90° clockwise and reads it again.
+async function rotateDoc(doc){
+  if (!doc.done) return;
+  doc.done = false; doc.warn = null; renderDoc(doc);
+  try {
+    for (const [i, page] of doc.pages.entries()){
+      setStatus(doc, `${i + 1} / ${doc.pages.length} ページを回転して読み直し中`, i / doc.pages.length);
+      const img = await loadImg(page.url);
+      const c = document.createElement('canvas'); c.width = page.w; c.height = page.h; c.getContext('2d').drawImage(img, 0, 0);
+      const r = rotateCanvas(c, 90); c.width = c.height = 0;
+      URL.revokeObjectURL(page.url);
+      const runs = await ocrRuns(r, pr => setStatus(doc, `${i + 1} / ${doc.pages.length} ページを回転して読み直し中`, (i + pr) / doc.pages.length));
+      [page.ptW, page.ptH] = [page.ptH, page.ptW];
+      page.boxes = [];
+      await finishPage(page, r, runs);
+    }
+  } catch (e) { console.error(e); doc.warn = '回転して読み直せませんでした。もう一度お試しください。'; }
+  state.undo = state.undo.filter(u => !doc.pages.includes(u.page));
+  if (!doc.warn && doc.pages.reduce((n, p) => n + (p.nChars || 0), 0) < 5) doc.warn = 'この向きでは文字を読み取れませんでした。文字がまっすぐになるまで、もう一度「回転」を押してください。';
+  doc.done = true; detectAll(); renderDoc(doc); updateCounts();
+}
 function removeDoc(doc){
   doc.pages.forEach(p => p.url && URL.revokeObjectURL(p.url));
   state.docs = state.docs.filter(d => d !== doc);
@@ -1100,6 +1164,7 @@ docsEl.addEventListener('click', e => {
   const id = +btn.closest('.doc').dataset.doc; const doc = state.docs.find(d => d.id === id); if (!doc) return;
   if (btn.dataset.act === 'remove') removeDoc(doc);
   if (btn.dataset.act === 'save') saveDoc(doc, btn);
+  if (btn.dataset.act === 'rotate') rotateDoc(doc);
 });
 
 /* ---------- export ---------- */
@@ -1289,7 +1354,7 @@ $('#sheetCopy').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.5.4';
+const APP_VERSION = '1.5.5';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
