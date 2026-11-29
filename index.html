@@ -300,6 +300,18 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
     <button class="btn primary block" id="sheetCopy"><svg class="i"><use href="#i-copy"/></svg>コピーする</button>
   </section>
 </div>
+<div class="sheet-bg" id="saveInfoBg" hidden>
+  <section class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="saveInfoTitle" style="max-width:460px">
+    <h2 id="saveInfoTitle" style="font-family:var(--display);font-size:1.05rem;margin:0">保存先を選ぶ画面を開きます</h2>
+    <p style="margin:0;line-height:1.7">このあと、ブラウザから「<strong>警告：このサイトはあなたが行った編集内容を参照できます</strong>」と表示されることがあります。</p>
+    <p style="margin:0;line-height:1.7">これは、選んだ<strong>そのファイル1つに保存するための確認</strong>です。ほかのファイルを見たり、内容をどこかへ送ったりすることはありません。そのまま「保存」を押してください。</p>
+    <span class="small">この説明は、この端末では最初の1回だけ表示します。</span>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button class="btn" id="saveInfoCancel">キャンセル</button>
+      <button class="btn primary" id="saveInfoOk">保存先を選ぶ</button>
+    </div>
+  </section>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -1322,12 +1334,24 @@ async function offer(filename, blob){
 const FILE_TYPES = { pdf: { description:'PDF', accept:{ 'application/pdf':['.pdf'] } }, png: { description:'PNG画像', accept:{ 'image/png':['.png'] } }, jpg: { description:'JPEG画像', accept:{ 'image/jpeg':['.jpg', '.jpeg'] } } };
 // Saves one file: phones/tablets use the share sheet (choose a folder via ファイルに保存),
 // desktop Chrome/Edge open a Save As dialog first (it needs the fresh click), others fall back to a download.
+// one-time note about the browser's own warning shown with the Save As dialog
+function saveInfoOnce(){
+  let seen = false; try { seen = localStorage.getItem('sumi-saveinfo') === '1'; } catch (e) {}
+  if (seen) return Promise.resolve(true);
+  return new Promise(res => {
+    const bg = $('#saveInfoBg'), ok = $('#saveInfoOk'), no = $('#saveInfoCancel');
+    const done = v => { bg.hidden = true; ok.onclick = no.onclick = bg.onclick = null; if (v) { try { localStorage.setItem('sumi-saveinfo', '1'); } catch (e) {} } res(v); };
+    ok.onclick = () => done(true); no.onclick = () => done(false); bg.onclick = e => { if (e.target === bg) done(false); };
+    bg.hidden = false; ok.focus();
+  });
+}
 async function saveFlow(filename, build){
   if (state.pending && state.pending.ver === state.ver && state.pending.items.length === 1 && state.pending.items[0].filename === filename){
     const items = state.pending.items; state.pending = null; if (await shareFiles(items)) return;
   }
   let handle = null;
   if (!downloads && !isTouch() && window.showSaveFilePicker){
+    if (!(await saveInfoOnce())){ toast('保存をキャンセルしました'); return; }
     const ext = (filename.match(/\.(\w+)$/) || [])[1] || 'pdf';
     try { handle = await window.showSaveFilePicker({ suggestedName: filename, types: [FILE_TYPES[ext === 'jpeg' ? 'jpg' : ext] || FILE_TYPES.pdf] }); }
     catch (e){ if (e && e.name === 'AbortError'){ toast('保存をキャンセルしました'); return; } handle = null; }
@@ -1467,7 +1491,7 @@ $('#sheetCopy').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.5.7';
+const APP_VERSION = '1.5.8';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
