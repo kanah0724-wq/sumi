@@ -214,7 +214,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
         <p class="sub">ケアプラン・アセスメントの個人情報を自動で黒塗り</p>
       </div>
     </div>
-    <span class="privacy glass"><span class="dot"></span>端末の中だけで処理・外部送信なし</span>
+    <span class="privacy glass"><span class="dot"></span>AIには送りません・この端末の中だけで処理</span>
   </header>
 
   <div class="grid">
@@ -255,7 +255,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
       <div class="stage-head">
         <h2>書類</h2>
         <span class="small">黄色＝自動で検出　ピンク＝手で追加</span>
-        <button class="btn ghost" id="clearAll" hidden><svg class="i"><use href="#i-x"/></svg>すべて取り消す</button>
+        <button class="btn ghost" id="clearAll" hidden><svg class="i"><use href="#i-x"/></svg>書類をすべて外す</button>
       </div>
       <p class="hint" id="hint">黄色い枠が黒塗りされる場所です。枠をタップすると対象から外せます。</p>
       <label class="empty glass" id="empty" for="file">
@@ -883,7 +883,7 @@ function renderDoc(doc){
     <div class="doc-head">
       <div class="doc-top">
         <span class="doc-name"></span>
-        <button class="btn remove" data-act="remove"><svg class="i"><use href="#i-x"/></svg>取り消す</button>
+        <button class="btn remove" data-act="remove"><svg class="i"><use href="#i-x"/></svg>書類を外す</button>
       </div>
       <div class="doc-meta">
         ${doc.ocr ? '<span class="tag">写真・スキャンから読み取り</span>' : ''}
@@ -1084,11 +1084,11 @@ function removeDoc(doc){
   state.docs = state.docs.filter(d => d !== doc);
   const el = docEl(doc); if (el) el.remove();
   state.undo = state.undo.filter(u => !doc.pages.includes(u.page));
-  updateCounts(); toast(`「${doc.name}」を取り消しました`);
+  updateCounts(); toast(`「${doc.name}」を外しました（元のファイルは消えません）`);
 }
 $('#clearAll').addEventListener('click', () => {
   const n = state.docs.length; [...state.docs].forEach(d => { d.pages.forEach(p => p.url && URL.revokeObjectURL(p.url)); const el = docEl(d); if (el) el.remove(); });
-  state.docs = []; state.undo = []; updateCounts(); toast(`${n}件の書類を取り消しました`);
+  state.docs = []; state.undo = []; updateCounts(); toast(`${n}件の書類を外しました（元のファイルは消えません）`);
 });
 $('#file').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addFiles(fs); });
 const drop = $('#drop');
@@ -1289,7 +1289,7 @@ $('#sheetCopy').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.5.3';
+const APP_VERSION = '1.5.4';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
