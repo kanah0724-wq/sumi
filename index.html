@@ -128,6 +128,7 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(
 @media (max-width:520px){.pages{padding:4px 10px 14px}.card{padding:16px}}
 .page{position:relative;margin:0 auto;width:100%;max-width:880px;background:#fff;line-height:0;border-radius:6px;overflow:hidden;box-shadow:var(--shadow-lg)}
 .page img{display:block;width:100%;height:auto}
+.page{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .page svg{position:absolute;inset:0;width:100%;height:100%}
 .page .pno{position:absolute;right:10px;top:10px;line-height:1.4;font-size:.72rem;font-weight:700;background:rgba(20,23,38,.72);color:#fff;padding:3px 9px;border-radius:999px;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .bx{stroke-width:2.5;vector-effect:non-scaling-stroke;cursor:pointer;transition:fill .18s}
@@ -1012,16 +1013,15 @@ function attachPageEvents(pe, doc, page){
   let start = null, tmp = null;
   svg.addEventListener('click', e => {
     if (state.mode !== 'review') return;
+    if (longFired){ longFired = false; return; }
     const wr = e.target.closest('rect.wd');
     if (wr){
       const w = page.words[+wr.dataset.w]; if (!w) return;
       const p = svgPoint(svg, e);
-      const r = pickRun(page.rows[w.row], w.a, w.b, p.x);
-      const bxs = rangeToBoxes(page.rows[w.row], r[0], r[1]); if (!bxs.length) return;
-      const text = page.rows[w.row].str.slice(r[0], r[1]).replace(/\s+/g, ' ');
-      for (const bx of bxs){ const b = { id: state.seq++, ...bx, cat:'manual', text, auto:false, on:true }; page.boxes.push(b); state.undo.push({ type:'add', page, box:b }); }
+      const r = (w.b - w.a) > 12 ? pickRun(page.rows[w.row], w.a, w.b, p.x) : groupRange(page, w);
+      const text = addGroup(page, w.row, r[0], r[1]); if (!text) return;
       renderOverlay(pe, page); updateCounts();
-      toast(`「${text}」を黒塗りにしました`);
+      toast(`「${text}」を黒塗りにしました（長押しで行の最後まで）`);
       return;
     }
     const rect = e.target.closest('rect.bx'); if (!rect) return;
@@ -1030,6 +1030,27 @@ function attachPageEvents(pe, doc, page){
     renderOverlay(pe, page); updateCounts();
     toast(`${TAGS[b.cat]}${b.text ? '「' + b.text + '」' : ''}を${b.on ? '黒塗りに戻しました' : '対象から外しました'}`);
   });
+  // long-press on a read word: black out from there to the end of the line (stops before the next field label)
+  let longTimer = null, longFired = false, lp0 = null;
+  const cancelLong = () => { clearTimeout(longTimer); longTimer = null; };
+  svg.addEventListener('pointerdown', e => {
+    if (state.mode !== 'review') return;
+    const wr = e.target.closest('rect.wd'); if (!wr) return;
+    lp0 = { x:e.clientX, y:e.clientY }; longFired = false; cancelLong();
+    longTimer = setTimeout(() => {
+      longTimer = null;
+      const w = page.words[+wr.dataset.w]; if (!w) return;
+      const text = addGroup(page, w.row, w.a, lineEnd(page, w));
+      if (!text) return;
+      longFired = true;
+      if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
+      renderOverlay(pe, page); updateCounts();
+      toast(`行の最後まで黒塗りにしました：「${text}」`);
+    }, 550);
+  });
+  svg.addEventListener('pointermove', e => { if (longTimer && lp0 && Math.hypot(e.clientX - lp0.x, e.clientY - lp0.y) > 12) cancelLong(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => svg.addEventListener(t, cancelLong));
+  svg.addEventListener('contextmenu', e => { if (state.mode === 'review') e.preventDefault(); });
   const pointers = new Set();
   const cancelDraw = () => { start = null; if (tmp){ tmp.remove(); tmp = null; } };
   svg.addEventListener('pointerdown', e => {
@@ -1060,6 +1081,41 @@ function attachPageEvents(pe, doc, page){
   svg.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); cancelDraw(); });
 }
 
+// words on the same line as w, left to right
+function rowWords(page, w){ return page.words.filter(x => x.row === w.row).sort((p, q) => p.a - q.a); }
+function labelish(page, x){ const t = page.rows[x.row].str.slice(x.a, x.b).replace(/\s/g, ''); ANY_LABEL.lastIndex = 0; return HEADER_ONLY.test(t) || new RegExp(`^(?:${ANY_LABEL.source})`).test(t); }
+// a tap takes the neighbouring short pieces too (090 1234 5678, サンハイツ 桜 203), stopping at labels and wide gaps
+function groupRange(page, w){
+  const row = page.rows[w.row], ws = rowWords(page, w), i = ws.indexOf(w), gapMax = row.h * 2.2;
+  let L = i, R = i, start = null;
+  while (L > 0 && ws[L].x0 - ws[L - 1].x1 <= gapMax && (ws[L - 1].b - ws[L - 1].a) <= 12){
+    const prev = ws[L - 1];
+    if (labelish(page, prev)){ // 被保険者番号00 | 1234: take the 00, leave the label
+      const t = row.str.slice(prev.a, prev.b); const lead = LEAD_LABEL.exec(t);
+      if (lead && lead[0].length < t.length) start = prev.a + lead[0].length;
+      break;
+    }
+    L--;
+  }
+  while (R < ws.length - 1 && ws[R + 1].x0 - ws[R].x1 <= gapMax && (ws[R + 1].b - ws[R + 1].a) <= 12 && !labelish(page, ws[R + 1])) R++;
+  return [start ?? ws[L].a, ws[R].b];
+}
+function lineEnd(page, w){
+  const ws = rowWords(page, w); let end = w.b;
+  for (const x of ws){ if (x.a < w.b) continue; if (labelish(page, x)) break; end = x.b; }
+  return end;
+}
+// adds one manual group (undone in one step); returns its text
+function addGroup(page, ri, a, b){
+  const row = page.rows[ri];
+  // keep a glued label (被保険者番号0012…) visible
+  const lead = LEAD_LABEL.exec(row.str.slice(a, b)); if (lead && lead[0].length < b - a) a += lead[0].length;
+  const bxs = rangeToBoxes(row, a, b); if (!bxs.length) return '';
+  const text = row.str.slice(a, b).replace(/[\s\u0001]+/g, ' ').trim();
+  const boxes = bxs.map(bx => ({ id: state.seq++, ...bx, cat:'manual', text, auto:false, on:true }));
+  page.boxes.push(...boxes); state.undo.push({ type:'addMany', page, boxes });
+  return text;
+}
 // Picks the part of a word the user tapped: short words whole, long ones only the same-script run under the finger.
 function charClass(c){
   if (!c) return 'x';
@@ -1089,7 +1145,7 @@ function setMode(m){
   $('#mReview').setAttribute('aria-pressed', m === 'review'); $('#mDraw').setAttribute('aria-pressed', m === 'draw');
   $('#hint').textContent = m === 'draw'
     ? '消したいところを1本指・ペン・マウスでなぞって囲みます。2本指でつまむと拡大・縮小できます。スクロールは「確認」に戻してから。'
-    : '黄色い枠が黒塗りされる場所です。枠をタップすると外せます。点線の枠（読み取った文字）をタップすると黒塗りに追加できます。';
+    : '黄色い枠が黒塗りされる場所です。枠をタップすると外せます。点線の枠（読み取った文字）をタップすると黒塗りに追加、長押しするとその行の最後までまとめて黒塗りにできます。';
   applyModeClasses();
 }
 $('#mReview').addEventListener('click', () => setMode('review'));
@@ -1099,6 +1155,7 @@ $('#undo').addEventListener('click', () => {
   const a = state.undo.pop(); if (!a) return;
   if (a.type === 'toggle') a.box.on = !a.box.on;
   if (a.type === 'add') a.page.boxes = a.page.boxes.filter(b => b !== a.box);
+  if (a.type === 'addMany') a.page.boxes = a.page.boxes.filter(b => !a.boxes.includes(b));
   renderAllOverlays(); updateCounts();
 });
 let wordsT; $('#words').addEventListener('input', () => { clearTimeout(wordsT); wordsT = setTimeout(detectAll, 400); });
@@ -1354,7 +1411,7 @@ $('#sheetCopy').addEventListener('click', async () => {
 });
 
 /* ---------- version & auto-update ---------- */
-const APP_VERSION = '1.5.5';
+const APP_VERSION = '1.5.6';
 const APP_DATE = '2026年11月29日';
 $('#ver').textContent = `スミヌリ バージョン ${APP_VERSION}（${APP_DATE}更新）`;
 function newer(a, b){ const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
